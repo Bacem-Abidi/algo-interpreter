@@ -1,0 +1,45 @@
+Fonctions et Procédures
+Fonction Carre(x : Entier) : Entier
+Début
+    Retourner x * x
+Fin
+
+Fonction Factorielle(n : Entier) : Entier
+Début
+    Si n <= 1 Alors
+        Retourner 1
+    FinSi
+    Retourner n * Factorielle(n - 1)
+Fin
+
+Fonction SommeTableau(t : Tableau[1..10] de Entier; n : Entier) : Entier
+Variables
+    i, s : Entier
+Début
+    s <- 0
+    Pour i De 1 A n Faire
+        s <- s + t[i]
+    FinPour
+    Retourner s
+Fin
+
+Procédure Afficher(ch: Chaine; x : Entier)
+Début
+    Ecrire(ch, x)
+Fin
+
+Algorithme Test
+Variables
+    i, n : Entier
+    t : Tableau[1..10] de Entier
+Début
+    Ecrire("n ?")
+    Lire(n)
+    Pour i De 1 A n Faire
+        t[i] <- i * 2
+    FinPour
+
+    Afficher("Carre: ", Carre(5))
+    Afficher("Factorielle: ", Factorielle(5))
+    Afficher("Somme Tableau: ", SommeTableau(t, n))
+Fin

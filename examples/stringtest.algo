@@ -1,0 +1,7 @@
+ALGORITHME Test
+VARIABLE
+    ch : Chaîne
+DEBUT
+    ch <- "Bacem"
+    ECRIRE(ch[0])
+FIN

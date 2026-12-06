@@ -1,0 +1,33 @@
+Algorithme Notes
+Type
+    Tab = Tableau[1..20] de Entier
+    Nom = Chaîne
+Variables
+    t : Tab
+    eleve : Nom
+    i, n : Entier
+    moyenne : Réel
+Début
+    Ecrire("Élève :")
+    Lire(eleve)
+    Ecrire("Nombre de notes :")
+    Lire(n)
+    Pour i De 1 A n Faire
+        Ecrire("Note ", i, " :")
+        Lire(t[i])
+    FinPour
+
+    moyenne <- Somme(t, n) / n
+    Ecrire(eleve, " a une moyenne de ", moyenne)
+Fin
+
+Fonction Somme(notes : Tab; cnt : Entier) : Entier
+Variables
+    i, s : Entier
+Début
+    s <- 0
+    Pour i De 1 A cnt Faire
+        s <- s + notes[i]
+    FinPour
+    Retourner s
+Fin

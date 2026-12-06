@@ -1,0 +1,19 @@
+[package]
+name = "atsharp"
+version = "0.1.0"
+edition = "2021"
+description = "AT# — interpreter for Tunisian algorithmic notation (.algo)"
+license = "MIT"
+
+[lib]
+name = "atsharp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "atsharp"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

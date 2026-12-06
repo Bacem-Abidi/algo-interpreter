@@ -1,0 +1,17 @@
+Algorithme Moyenne
+Variables
+    a, b : Réel
+    m : Réel
+Début
+    Ecrire("Première note :")
+    Lire(a)
+    Ecrire("Deuxième note :")
+    Lire(b)
+    m <- (a + b) / 2
+    Ecrire("Moyenne = ", m)
+    Si m >= 10 Alors
+        Ecrire("Admis")
+    Sinon
+        Ecrire("Refusé")
+    FinSi
+Fin

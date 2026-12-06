@@ -1,0 +1,950 @@
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Write};
+
+use crate::ast::*;
+use crate::value::{ArrayValue, Value};
+
+const MAX_CALL_DEPTH: usize = 10_000;
+
+#[derive(Debug)]
+pub struct RuntimeError {
+    pub message: String,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl std::fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ligne {}, colonne {} : {}",
+            self.line, self.column, self.message
+        )
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+/// Result of executing a block: either it fell off the end, or a `Retourner`
+/// bubbled up. This will matter once user-defined functions are added.
+pub enum Flow {
+    Normal,
+    Return(Value),
+}
+
+struct Frame {
+    vars: HashMap<String, Value>,
+    types: HashMap<String, VarType>,
+    consts: std::collections::HashSet<String>,
+}
+
+pub struct Interpreter {
+    globals: HashMap<String, Value>,
+    global_consts: std::collections::HashSet<String>,
+    globals_types: HashMap<String, VarType>,
+    type_aliases: HashMap<String, VarType>,
+    functions: HashMap<String, Function>,
+    frames: Vec<Frame>,
+    input: Box<dyn BufRead>,
+    output: Box<dyn Write>,
+}
+
+impl Interpreter {
+    /// Interpreter wired to real stdin/stdout.
+    pub fn new() -> Self {
+        Self {
+            globals: HashMap::new(),
+            global_consts: std::collections::HashSet::new(),
+            globals_types: HashMap::new(),
+            type_aliases: HashMap::new(),
+            functions: HashMap::new(),
+            frames: Vec::new(),
+            input: Box::new(BufReader::new(io::stdin())),
+            output: Box::new(io::stdout()),
+        }
+    }
+
+    /// Interpreter wired to arbitrary streams — used in tests.
+    pub fn with_io(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Self {
+        Self {
+            globals: HashMap::new(),
+            global_consts: std::collections::HashSet::new(),
+            globals_types: HashMap::new(),
+            type_aliases: HashMap::new(),
+            functions: HashMap::new(),
+            frames: Vec::new(),
+            input,
+            output,
+        }
+    }
+
+    pub fn run(&mut self, program: &Program) -> Result<(), RuntimeError> {
+        
+        let mut all_aliases: Vec<&TypeAlias> = Vec::new();
+        
+        if let Some(algo) = &program.algorithm {
+            all_aliases.extend(&algo.types);
+        }
+
+        // Register global constants
+        if let Some(algo) = &program.algorithm {
+            for c in &algo.constants {
+                let ty = self.resolve_const_type(&c.ty, c.line, c.column)?;
+                let v = Self::const_literal_to_value(&c.value, ty);
+                self.globals.insert(c.name.clone(), v);
+                self.globals_types.insert(c.name.clone(), VarType::Scalar(ty));
+                self.global_consts.insert(c.name.clone());
+            }
+        }
+
+        for f in &program.functions {
+            all_aliases.extend(&f.types);
+        }
+
+        for alias in all_aliases {
+            if self.type_aliases.contains_key(&alias.name) {
+                continue; // checker already errored
+            }
+            if let Ok(vt) = self.resolve_var_type_ref(&alias.ty, alias.line, alias.column) {
+                self.type_aliases.insert(alias.name.clone(), vt);
+            }
+        }
+
+        for f in &program.functions {
+            self.functions.insert(f.name.clone(), f.clone());
+        }
+
+        let algo = program.algorithm.as_ref().ok_or_else(|| RuntimeError {
+            message: "aucun algorithme principal trouvé".to_string(),
+            line: 0,
+            column: 0,
+        })?;
+
+        for decl in &algo.variables {
+            let resolved = self.resolve_var_type_ref(&decl.ty, decl.line, decl.column)?;
+            for name in &decl.names {
+                let v = match &resolved {
+                    VarType::Scalar(t) => Value::default_for(*t),
+                    VarType::Array { element, bounds } => {
+                        Value::Array(ArrayValue::new(*element, bounds.clone()))
+                    }
+                };
+                self.globals.insert(name.clone(), v);
+                self.globals_types.insert(name.clone(), resolved.clone());
+            }
+        }
+
+        match self.exec_block(&algo.body)? {
+            Flow::Normal => Ok(()),
+            Flow::Return(_) => Err(RuntimeError {
+                message: "`Retourner` en dehors d'une fonction".to_string(),
+                line: 0,
+                column: 0,
+            }),
+        }
+    }
+
+    // ----- Statements -----
+
+    fn exec_block(&mut self, stmts: &[Stmt]) -> Result<Flow, RuntimeError> {
+        for stmt in stmts {
+            match self.exec_stmt(stmt)? {
+                Flow::Normal => {}
+                flow => return Ok(flow),
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    fn exec_stmt(&mut self, stmt: &Stmt) -> Result<Flow, RuntimeError> {
+        match stmt {
+            Stmt::Assign { target, value, line, column } => {
+                let v = self.eval_expr(value)?;
+                self.assign(target, v, *line, *column)?;
+                Ok(Flow::Normal)
+            }
+
+            Stmt::If {
+                condition,
+                then_block,
+                else_block,
+                ..
+            } => {
+                if self.eval_bool(condition)? {
+                    self.exec_block(then_block)
+                } else if let Some(eb) = else_block {
+                    self.exec_block(eb)
+                } else {
+                    Ok(Flow::Normal)
+                }
+            }
+
+            Stmt::While {
+                condition, body, ..
+            } => {
+                while self.eval_bool(condition)? {
+                    match self.exec_block(body)? {
+                        Flow::Normal => {}
+                        flow => return Ok(flow),
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+
+            Stmt::Repeat {
+                body, condition, ..
+            } => {
+                loop {
+                    match self.exec_block(body)? {
+                        Flow::Normal => {}
+                        flow => return Ok(flow),
+                    }
+                    if self.eval_bool(condition)? {
+                        break;
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                line,
+                column,
+            } => {
+                let start_val = self.eval_int(start)?;
+                let end_val = self.eval_int(end)?;
+                let mut i = start_val;
+                while i <= end_val {
+                    self.set_var(var, Value::Int(i))?;
+                    match self.exec_block(body)? {
+                        Flow::Normal => {}
+                        flow => return Ok(flow),
+                    }
+                    i = i.checked_add(1).ok_or_else(|| RuntimeError {
+                        message: "débordement de la variable de boucle".to_string(),
+                        line: *line,
+                        column: *column,
+                    })?;
+                }
+                Ok(Flow::Normal)
+            }
+
+            Stmt::Write { args, .. } => {
+                for arg in args {
+                    let v = self.eval_expr(arg)?;
+                    write!(self.output, "{}", v).map_err(io_err)?;
+                }
+                writeln!(self.output).map_err(io_err)?;
+                self.output.flush().map_err(io_err)?;
+                Ok(Flow::Normal)
+            }
+
+            Stmt::Read { targets, line, column } => {
+                for target in targets {
+                    match target {
+                        AssignTarget::Var(name) => {
+                            let ty = self.get_type(name).cloned().ok_or_else(|| RuntimeError {
+                                message: format!("variable `{}` non déclarée", name),
+                                line: *line,
+                                column: *column,
+                            })?;
+                            match ty {
+                                VarType::Scalar(t) => {
+                                    let raw = self.read_line(*line, *column)?;
+                                    let v = parse_input(&raw, t).ok_or_else(|| RuntimeError {
+                                        message: format!(
+                                            "impossible de lire `{}` comme `{}` depuis \"{}\"",
+                                            name, t.name(), raw
+                                        ),
+                                        line: *line,
+                                        column: *column,
+                                    })?;
+                                    self.set_var(name, v)?;
+                                }
+                                VarType::Array { .. } => {
+                                    return Err(RuntimeError {
+                                        message: "`Lire` ne peut pas lire un tableau entier"
+                                            .to_string(),
+                                        line: *line,
+                                        column: *column,
+                                    });
+                                }
+                            }
+                        }
+                        AssignTarget::Index { name, indices: _ } => {
+                            let elem_ty = match self.get_var(name) {
+                                Some(Value::Array(a)) => a.element,
+                                Some(Value::Str(_)) => Type::Chaine,
+                                _ => {
+                                    return Err(RuntimeError {
+                                        message: format!("`{}` n'est pas indexable", name),
+                                        line: *line,
+                                        column: *column,
+                                    });
+                                }
+                            };
+                            let raw = self.read_line(*line, *column)?;
+                            let v = parse_input(&raw, elem_ty).ok_or_else(|| RuntimeError {
+                                message: format!(
+                                    "impossible de lire un élément de `{}` comme `{}` depuis \"{}\"",
+                                    name,
+                                    elem_ty.name(),
+                                    raw
+                                ),
+                                line: *line,
+                                column: *column,
+                            })?;
+                            self.assign(target, v, *line, *column)?;
+                        }
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+
+            Stmt::CallStmt { name, args, line, column } => {
+                self.call(name, args, *line, *column)?;
+                Ok(Flow::Normal)
+            }
+
+            Stmt::Return { value, .. } => {
+                let v = match value {
+                    Some(e) => self.eval_expr(e)?,
+                    None => Value::Bool(false),
+                };
+                Ok(Flow::Return(v))
+            }
+        }
+    }
+
+    // ----- Expressions -----
+
+    fn eval_bool(&mut self, expr: &Expr) -> Result<bool, RuntimeError> {
+        match self.eval_expr(expr)? {
+            Value::Bool(b) => Ok(b),
+            _ => Err(RuntimeError {
+                message: "expression booléenne attendue".to_string(),
+                line: 0,
+                column: 0,
+            }),
+        }
+    }
+
+    fn eval_int(&mut self, expr: &Expr) -> Result<i64, RuntimeError> {
+        match self.eval_expr(expr)? {
+            Value::Int(n) => Ok(n),
+            _ => Err(RuntimeError {
+                message: "entier attendu".to_string(),
+                line: 0,
+                column: 0,
+            }),
+        }
+    }
+
+    fn eval_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeError> {
+        match expr {
+            Expr::Integer(n) => Ok(Value::Int(*n)),
+            Expr::Real(x) => Ok(Value::Real(*x)),
+            Expr::Str(s) => Ok(Value::Str(s.clone())),
+            Expr::Bool(b) => Ok(Value::Bool(*b)),
+
+            Expr::Ident { name, line, column } => self
+                .get_var(name)
+                .cloned()
+                .ok_or_else(|| RuntimeError {
+                    message: format!("variable `{}` non initialisée", name),
+                    line: *line,
+                    column: *column,
+                }),
+
+            Expr::Index { name, indices, line, column } => {
+                let idx_vals = self.eval_indices(indices)?;
+                let var = self.get_var(name).cloned().ok_or_else(|| RuntimeError {
+                    message: format!("variable `{}` non déclarée", name),
+                    line: *line,
+                    column: *column,
+                })?;
+                match var {
+                    Value::Array(a) => {
+                        let flat = a.flat_index(&idx_vals).map_err(|msg| RuntimeError {
+                            message: format!("`{}` : {}", name, msg),
+                            line: *line,
+                            column: *column,
+                        })?;
+                        Ok(a.data[flat].clone())
+                    }
+                    Value::Str(s) => {
+                        let i = idx_vals.first().copied().unwrap_or(0);
+                        let chars: Vec<char> = s.chars().collect();
+                        if i < 1 || (i as usize) > chars.len() {
+                            return Err(RuntimeError {
+                                message: format!(
+                                    "indice {} hors bornes pour la chaîne `{}` (longueur {})",
+                                    i,
+                                    name,
+                                    chars.len()
+                                ),
+                                line: *line,
+                                column: *column,
+                            });
+                        }
+                        Ok(Value::Str(chars[(i - 1) as usize].to_string()))
+                    }
+                    _ => Err(RuntimeError {
+                        message: format!("`{}` n'est pas indexable", name),
+                        line: *line,
+                        column: *column,
+                    }),
+                }
+            }
+
+            Expr::Call { name, args, line, column } => self.call(name, args, *line, *column),
+
+
+            Expr::Unary {
+                op,
+                operand,
+                line,
+                column,
+            } => {
+                let v = self.eval_expr(operand)?;
+                match (op, v) {
+                    (UnOp::Neg, Value::Int(n)) => Ok(Value::Int(-n)),
+                    (UnOp::Neg, Value::Real(x)) => Ok(Value::Real(-x)),
+                    (UnOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+                    _ => Err(RuntimeError {
+                        message: "opérande invalide pour l'opérateur unaire".to_string(),
+                        line: *line,
+                        column: *column,
+                    }),
+                }
+            }
+
+            Expr::Binary {
+                op,
+                left,
+                right,
+                line,
+                column,
+            } => self.eval_binary(*op, left, right, *line, *column),
+        }
+    }
+
+    fn eval_binary(
+        &mut self,
+        op: BinOp,
+        left: &Expr,
+        right: &Expr,
+        line: usize,
+        column: usize,
+    ) -> Result<Value, RuntimeError> {
+        // Short-circuit `Et` / `Ou` — important for expressions like `i <= n Et t[i] > 0`.
+        if op == BinOp::And {
+            if !self.eval_bool(left)? {
+                return Ok(Value::Bool(false));
+            }
+            return Ok(Value::Bool(self.eval_bool(right)?));
+        }
+        if op == BinOp::Or {
+            if self.eval_bool(left)? {
+                return Ok(Value::Bool(true));
+            }
+            return Ok(Value::Bool(self.eval_bool(right)?));
+        }
+
+        let lv = self.eval_expr(left)?;
+        let rv = self.eval_expr(right)?;
+
+        match op {
+            BinOp::Add => match (&lv, &rv) {
+                (Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b))),
+                (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
+                _ => Ok(Value::Real(as_real(&lv) + as_real(&rv))),
+            },
+            BinOp::Sub => num_op(lv, rv, |a, b| a - b, |a, b| a - b),
+            BinOp::Mul => num_op(lv, rv, |a, b| a * b, |a, b| a * b),
+            BinOp::Div => {
+                let a = as_real(&lv);
+                let b = as_real(&rv);
+                if b == 0.0 {
+                    return Err(div_zero(line, column));
+                }
+                Ok(Value::Real(a / b))
+            }
+            BinOp::IntDiv => {
+                let a = as_int(&lv);
+                let b = as_int(&rv);
+                if b == 0 {
+                    return Err(div_zero(line, column));
+                }
+                Ok(Value::Int(a / b))
+            }
+            BinOp::Mod => {
+                let a = as_int(&lv);
+                let b = as_int(&rv);
+                if b == 0 {
+                    return Err(div_zero(line, column));
+                }
+                Ok(Value::Int(a % b))
+            }
+            BinOp::Eq => Ok(Value::Bool(values_equal(&lv, &rv))),
+            BinOp::Ne => Ok(Value::Bool(!values_equal(&lv, &rv))),
+            BinOp::Lt => Ok(Value::Bool(as_real(&lv) < as_real(&rv))),
+            BinOp::Gt => Ok(Value::Bool(as_real(&lv) > as_real(&rv))),
+            BinOp::Le => Ok(Value::Bool(as_real(&lv) <= as_real(&rv))),
+            BinOp::Ge => Ok(Value::Bool(as_real(&lv) >= as_real(&rv))),
+            BinOp::And | BinOp::Or => unreachable!("handled above"),
+        }
+    }
+
+    fn read_line(&mut self, line: usize, column: usize) -> Result<String, RuntimeError> {
+        let mut buf = String::new();
+        self.input.read_line(&mut buf).map_err(|e| RuntimeError {
+            message: format!("erreur de lecture : {}", e),
+            line,
+            column,
+        })?;
+        Ok(buf.trim_end_matches(&['\r', '\n'][..]).to_string())
+    }
+
+    fn assign(
+        &mut self,
+        target: &AssignTarget,
+        v: Value,
+        line: usize,
+        column: usize,
+    ) -> Result<(), RuntimeError> {
+        match target {
+            AssignTarget::Var(name) => {
+                let ty = self.get_type(name).cloned().ok_or_else(|| RuntimeError {
+                    message: format!("variable `{}` non déclarée", name),
+                    line,
+                    column,
+                })?;
+                match ty {
+                    VarType::Scalar(t) => {
+                        self.set_var(name, coerce_assign(v, t))
+                    }
+                    VarType::Array { .. } => Err(RuntimeError {
+                        message: format!("affectation de tableau entier non supportée"),
+                        line,
+                        column,
+                    }),
+                }
+            }
+            AssignTarget::Index { name, indices } => {
+                let idx_vals = self.eval_indices(indices)?;
+
+                let var = self.get_var_mut(name).ok_or_else(|| RuntimeError {
+                    message: format!("variable `{}` non déclarée", name),
+                    line,
+                    column,
+                })?;
+
+                match var {
+                    Value::Array(a) => {
+                        let elem_ty = a.element;
+                        let flat = a.flat_index(&idx_vals).map_err(|msg| RuntimeError {
+                            message: format!("`{}` : {}", name, msg),
+                            line,
+                            column,
+                        })?;
+                        a.data[flat] = coerce_assign(v, elem_ty);
+                        Ok(())
+                    }
+                    Value::Str(s) => {
+                        let new_char = match &v {
+                            Value::Str(vs) if vs.chars().count() == 1 => {
+                                vs.chars().next().unwrap()
+                            }
+                            Value::Str(vs) => {
+                                return Err(RuntimeError {
+                                    message: format!(
+                                        "affectation à un caractère de `{}` : longueur 1 attendue, trouvée {}",
+                                        name,
+                                        vs.chars().count()
+                                    ),
+                                    line,
+                                    column,
+                                });
+                            }
+                            _ => {
+                                return Err(RuntimeError {
+                                    message: format!(
+                                        "affectation à un caractère de `{}` : une chaîne est attendue",
+                                        name
+                                    ),
+                                    line,
+                                    column,
+                                });
+                            }
+                        };
+
+                        let i = idx_vals.first().copied().unwrap_or(0);
+                        let mut chars: Vec<char> = s.chars().collect();
+                        if i < 1 || (i as usize) > chars.len() {
+                            return Err(RuntimeError {
+                                message: format!(
+                                    "indice {} hors bornes pour la chaîne `{}` (longueur {})",
+                                    i,
+                                    name,
+                                    chars.len()
+                                ),
+                                line,
+                                column,
+                            });
+                        }
+                        chars[(i - 1) as usize] = new_char;
+                        *s = chars.into_iter().collect();
+                        Ok(())
+                    }
+                    _ => Err(RuntimeError {
+                        message: format!("`{}` n'est pas indexable", name),
+                        line,
+                        column,
+                    }),
+                }
+            }
+        }
+    }
+
+    fn call(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        line: usize,
+        column: usize,
+    ) -> Result<Value, RuntimeError> {
+        let func = self
+            .functions
+            .get(name)
+            .cloned()
+            .ok_or_else(|| RuntimeError {
+                message: format!("fonction/procédure `{}` non déclarée", name),
+                line,
+                column,
+            })?;
+
+        // --- 1. Evaluate arguments in the caller's frame ---
+        let mut arg_vals: Vec<Value> = Vec::with_capacity(args.len());
+        for (arg, param) in args.iter().zip(&func.params) {
+            let resolved_param =
+                self.resolve_var_type_ref(&param.ty, param.line, param.column)?;
+            match (&resolved_param, arg) {
+                (VarType::Array { .. }, Expr::Ident { name: vname, line: vl, column: vc }) => {
+                    let v = self.get_var(vname).cloned().ok_or_else(|| RuntimeError {
+                        message: format!("variable `{}` non déclarée", vname),
+                        line: *vl,
+                        column: *vc,
+                    })?;
+                    arg_vals.push(v);
+                }
+                _ => arg_vals.push(self.eval_expr(arg)?),
+            }
+        }
+
+        // --- 2. Depth check ---
+        if self.frames.len() >= MAX_CALL_DEPTH {
+            return Err(RuntimeError {
+                message: format!(
+                    "récursion trop profonde (limite : {} appels)",
+                    MAX_CALL_DEPTH
+                ),
+                line,
+                column,
+            });
+        }
+
+        // --- 3. Build the frame ---
+        let mut frame = Frame {
+            vars: HashMap::new(),
+            types: HashMap::new(),
+            consts: std::collections::HashSet::new(),
+        };
+
+        // --- 3a. Bind parameters ---
+        for (param, val) in func.params.iter().zip(arg_vals) {
+            let resolved = self.resolve_var_type_ref(&param.ty, param.line, param.column)?;
+            frame.vars.insert(param.name.clone(), val);
+            frame.types.insert(param.name.clone(), resolved);
+        }
+
+        // --- 3b. Bind function-local constants  (AFTER frame exists!) ---
+        for c in &func.constants {
+            let ty = self.resolve_const_type(&c.ty, c.line, c.column)?;
+            let v = Self::const_literal_to_value(&c.value, ty);
+            frame.vars.insert(c.name.clone(), v);
+            frame.types.insert(c.name.clone(), VarType::Scalar(ty));
+            frame.consts.insert(c.name.clone());
+        }
+
+        // --- 3c. Bind locals ---
+        for decl in &func.variables {
+            let resolved = self.resolve_var_type_ref(&decl.ty, decl.line, decl.column)?;
+            for vname in &decl.names {
+                let v = match &resolved {
+                    VarType::Scalar(t) => Value::default_for(*t),
+                    VarType::Array { element, bounds } => {
+                        Value::Array(ArrayValue::new(*element, bounds.clone()))
+                    }
+                };
+                frame.vars.insert(vname.clone(), v);
+                frame.types.insert(vname.clone(), resolved.clone());
+            }
+        }
+
+        // --- 4. Push, execute, pop ---
+        self.frames.push(frame);
+        let result = self.exec_block(&func.body);
+        self.frames.pop();
+        let flow = result?;
+
+        // --- 5. Return ---
+        let fallback = self.default_return_value(&func.return_type);
+        Ok(match flow {
+            Flow::Return(v) => v,
+            Flow::Normal => fallback,
+        })
+    }
+
+
+    fn eval_indices(&mut self, indices: &[Expr]) -> Result<Vec<i64>, RuntimeError> {
+        indices.iter().map(|e| self.eval_int(e)).collect()
+    }
+
+
+        fn get_var(&self, name: &str) -> Option<&Value> {
+        for frame in self.frames.iter().rev() {
+            if let Some(v) = frame.vars.get(name) {
+                return Some(v);
+            }
+        }
+        self.globals.get(name)
+    }
+
+    fn get_var_mut(&mut self, name: &str) -> Option<&mut Value> {
+        for i in (0..self.frames.len()).rev() {
+            if self.frames[i].vars.contains_key(name) {
+                return self.frames[i].vars.get_mut(name);
+            }
+        }
+        self.globals.get_mut(name)
+    }
+
+    fn get_type(&self, name: &str) -> Option<&VarType> {
+        for frame in self.frames.iter().rev() {
+            if let Some(t) = frame.types.get(name) {
+                return Some(t);
+            }
+        }
+        self.globals_types.get(name)
+    }
+
+    fn set_var(&mut self, name: &str, value: Value) -> Result<(), RuntimeError> {
+        for frame in self.frames.iter_mut().rev() {
+            if frame.vars.contains_key(name) {
+                if frame.consts.contains(name) {
+                    return Err(RuntimeError {
+                        message: format!("`{}` est une constante", name),
+                        line: 0,
+                        column: 0,
+                    });
+                }
+                frame.vars.insert(name.to_string(), value);
+                return Ok(());
+            }
+        }
+        if self.global_consts.contains(name) {
+            return Err(RuntimeError {
+                message: format!("`{}` est une constante", name),
+                line: 0,
+                column: 0,
+            });
+        }
+        self.globals.insert(name.to_string(), value);
+        Ok(())
+    }
+
+    fn resolve_var_type_ref(
+        &self,
+        ty: &VarTypeRef,
+        line: usize,
+        column: usize,
+    ) -> Result<VarType, RuntimeError> {
+        match ty {
+            VarTypeRef::Scalar(TypeRef::Builtin(t)) => Ok(VarType::Scalar(*t)),
+            VarTypeRef::Scalar(TypeRef::Named(n)) => self
+                .type_aliases
+                .get(n)
+                .cloned()
+                .ok_or_else(|| RuntimeError {
+                    message: format!("type `{}` non déclaré", n),
+                    line,
+                    column,
+                }),
+            VarTypeRef::Array { element, bounds } => {
+                let elem = match element {
+                    TypeRef::Builtin(t) => Ok(*t),
+                    TypeRef::Named(n) => match self.type_aliases.get(n).cloned() {
+                        Some(VarType::Scalar(t)) => Ok(t),
+                        Some(VarType::Array { .. }) => Err(RuntimeError {
+                            message: format!(
+                                "type `{}` est un tableau ; les tableaux imbriqués ne sont pas supportés",
+                                n
+                            ),
+                            line,
+                            column,
+                        }),
+                        None => Err(RuntimeError {
+                            message: format!("type `{}` non déclaré", n),
+                            line,
+                            column,
+                        }),
+                    },
+                }?;
+                Ok(VarType::Array {
+                    element: elem,
+                    bounds: bounds.clone(),
+                })
+            }
+        }
+    }
+
+
+    fn default_return_value(&self, rt: &Option<TypeRef>) -> Value {
+        match rt {
+            None => Value::Bool(false),
+            Some(TypeRef::Builtin(t)) => Value::default_for(*t),
+            Some(TypeRef::Named(n)) => match self.type_aliases.get(n) {
+                Some(VarType::Scalar(t)) => Value::default_for(*t),
+                // Checker already rejects array return types, so this branch
+                // is unreachable in valid programs.
+                _ => Value::Int(0),
+            },
+        }
+    }
+
+
+
+    fn const_literal_to_value(v: &ConstLiteral, target: Type) -> Value {
+        match (v, target) {
+            (ConstLiteral::Int(n), Type::Reel) => Value::Real(*n as f64),
+            (ConstLiteral::Int(n), _) => Value::Int(*n),
+            (ConstLiteral::Real(x), _) => Value::Real(*x),
+            (ConstLiteral::Str(s), _) => Value::Str(s.clone()),
+            (ConstLiteral::Bool(b), _) => Value::Bool(*b),
+        }
+    }
+
+    fn resolve_const_type(
+        &self,
+        ty: &TypeRef,
+        line: usize,
+        column: usize,
+    ) -> Result<Type, RuntimeError> {
+        match ty {
+            TypeRef::Builtin(t) => Ok(*t),
+            TypeRef::Named(n) => match self.type_aliases.get(n) {
+                Some(VarType::Scalar(t)) => Ok(*t),
+                Some(VarType::Array { .. }) => Err(RuntimeError {
+                    message: "le type d'une constante ne peut pas être un tableau".to_string(),
+                    line,
+                    column,
+                }),
+                None => Err(RuntimeError {
+                    message: format!("type `{}` non déclaré", n),
+                    line,
+                    column,
+                }),
+            },
+        }
+    }
+
+}
+
+// ----- Free helpers -----
+
+fn as_real(v: &Value) -> f64 {
+    match v {
+        Value::Int(n) => *n as f64,
+        Value::Real(x) => *x,
+        _ => 0.0, // checker guarantees this branch is unreachable
+    }
+}
+
+fn as_int(v: &Value) -> i64 {
+    match v {
+        Value::Int(n) => *n,
+        _ => 0, // checker guarantees this branch is unreachable
+    }
+}
+
+fn num_op<FI, FR>(
+    lv: Value,
+    rv: Value,
+    int_op: FI,
+    real_op: FR,
+) -> Result<Value, RuntimeError>
+where
+    FI: Fn(i64, i64) -> i64,
+    FR: Fn(f64, f64) -> f64,
+{
+    match (&lv, &rv) {
+        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(int_op(*a, *b))),
+        _ => Ok(Value::Real(real_op(as_real(&lv), as_real(&rv)))),
+    }
+}
+
+fn values_equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Real(x), Value::Real(y)) => x == y,
+        (Value::Int(x), Value::Real(y)) | (Value::Real(y), Value::Int(x)) => {
+            (*x as f64) == *y
+        }
+        (Value::Str(x), Value::Str(y)) => x == y,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn coerce_assign(v: Value, ty: Type) -> Value {
+    match (v, ty) {
+        // Widening: Entier → Réel on assignment.
+        (Value::Int(n), Type::Reel) => Value::Real(n as f64),
+        (v, _) => v,
+    }
+}
+
+fn parse_input(s: &str, ty: Type) -> Option<Value> {
+    let s = s.trim();
+    match ty {
+        Type::Entier => s.parse::<i64>().ok().map(Value::Int),
+        Type::Reel => s.parse::<f64>().ok().map(Value::Real),
+        Type::Chaine => Some(Value::Str(s.to_string())),
+        Type::Booleen => match s.to_lowercase().as_str() {
+            "vrai" | "true" | "1" => Some(Value::Bool(true)),
+            "faux" | "false" | "0" => Some(Value::Bool(false)),
+            _ => None,
+        },
+    }
+}
+
+fn div_zero(line: usize, column: usize) -> RuntimeError {
+    RuntimeError {
+        message: "division par zéro".to_string(),
+        line,
+        column,
+    }
+}
+
+fn io_err(e: io::Error) -> RuntimeError {
+    RuntimeError {
+        message: format!("erreur d'écriture : {}", e),
+        line: 0,
+        column: 0,
+    }
+}
+

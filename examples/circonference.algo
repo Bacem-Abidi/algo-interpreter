@@ -1,0 +1,12 @@
+ALGORITHME Circonference_Cercle
+CONSTANTE
+    P : Réel = 3.14
+VARIABLE
+    R : Réel
+    C : Réel
+DEBUtT
+    ECRIRE("Saisir la valeur du rayon du cercle : ")
+    LIRE(R)
+    C <- 2 * R * P
+    ECRIRE("La circonférence du cercle de rayon ", R, " = ", C)
+FIN 

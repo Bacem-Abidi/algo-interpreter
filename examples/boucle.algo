@@ -1,0 +1,12 @@
+Algorithme Somme
+Variables
+    n, i, total : Entier
+Début
+    Ecrire("Combien de nombres ?")
+    Lire(n)
+    total <- 0
+    Pour i De 1 A n Faire
+        total <- total + i
+    FinPour
+    Ecrire("Somme = ", total)
+Fin

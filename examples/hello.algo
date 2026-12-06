@@ -1,0 +1,15 @@
+Algorithme Bonjour
+Variables
+    nom : Chaine
+    age : Entier
+Debut
+    Ecrire("Quel est ton nom ?")
+    Lire(nom)
+    Ecrire("Bonjour ", nom)
+    age <- 18
+    Si age >= 18 Alors
+        Ecrire("Majeur")
+    Sinon
+        Ecrire("Mineur")
+    FinSi
+Fin

@@ -1,0 +1,27 @@
+Algorithme Notes
+Variables
+    n, i, somme, max : Entier
+    notes : Tableau[1..20] de Entier
+    moyenne : Réel
+Début
+    Ecrire("Nombre d'élèves :")
+    Lire(n)
+
+    Pour i De 1 A n Faire
+        Ecrire("Note ", i, " :")
+        Lire(notes[i])
+    FinPour
+
+    somme <- 0
+    max <- notes[1]
+    Pour i De 1 A n Faire
+        somme <- somme + notes[i]
+        Si notes[i] > max Alors
+            max <- notes[i]
+        FinSi
+    FinPour
+
+    moyenne <- somme / n
+    Ecrire("Moyenne = ", moyenne)
+    Ecrire("Note maximale = ", max)
+Fin

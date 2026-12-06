@@ -1,0 +1,19 @@
+Algorithme TestErreurs
+Variables
+    x : Entier
+    y : Reel
+    x : Entier
+    msg : Chaine
+Début
+    z <- 5
+    x <- y
+    y <- x
+    msg <- "bonjour" + " monde"
+    Si x Alors
+        Ecrire("jamais exécuté")
+    FinSi
+    Pour x De 1 A 10.5 Faire
+        Ecrire(x)
+    FinPour
+    Ecrire(x + msg)
+Fin
