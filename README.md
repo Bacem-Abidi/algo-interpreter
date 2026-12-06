@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="AT# logo" width="280">
+</p>
+
 # AT# — Interpréteur pour l'algorithmique tunisienne
 
 **AT#** est un interpréteur natif pour le pseudo-code algorithmique enseigné en Tunisie
