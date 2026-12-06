@@ -2,6 +2,12 @@ use crate::ast::*;
 use crate::error::ParseError;
 use crate::token::{Token, TokenKind};
 
+pub enum ReplInput {
+    Declaration(String, VarTypeRef),
+    Stmt(Stmt),
+    Expr(Expr),
+}
+
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -977,5 +983,53 @@ impl Parser {
         while self.check(&TokenKind::Newline) {
             self.advance();
         }
+    }
+
+
+    pub fn parse_repl(&mut self) -> Result<ReplInput, ParseError> {
+        self.skip_newlines();
+
+        // Try `name : Type` (declaration)
+        let save = self.pos;
+        if let Ok(decl) = self.try_parse_repl_decl() {
+            return Ok(decl);
+        }
+        self.pos = save;
+
+        // Try expression
+        let save = self.pos;
+        if let Ok(expr) = self.try_parse_repl_expr() {
+            return Ok(expr);
+        }
+        self.pos = save;
+
+        // Try statement
+        let stmt = self.parse_stmt()?;
+        self.skip_newlines();
+        self.expect(TokenKind::Eof, "fin d'entrée")?;
+        Ok(ReplInput::Stmt(stmt))
+    }
+
+    pub fn parse_repl_function(&mut self) -> Result<Function, ParseError> {
+        let f = self.parse_function()?;
+        self.skip_newlines();
+        self.expect(TokenKind::Eof, "fin d'entrée")?;
+        Ok(f)
+    }
+
+    fn try_parse_repl_decl(&mut self) -> Result<ReplInput, ParseError> {
+        let (name, _) = self.expect_ident("nom de variable")?;
+        self.expect(TokenKind::Colon, "`:`")?;
+        let ty = self.parse_var_type()?;
+        self.skip_newlines();
+        self.expect(TokenKind::Eof, "fin d'entrée")?;
+        Ok(ReplInput::Declaration(name, ty))
+    }
+
+    fn try_parse_repl_expr(&mut self) -> Result<ReplInput, ParseError> {
+        let expr = self.parse_expr()?;
+        self.skip_newlines();
+        self.expect(TokenKind::Eof, "fin d'entrée")?;
+        Ok(ReplInput::Expr(expr))
     }
 }

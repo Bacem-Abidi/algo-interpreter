@@ -11,8 +11,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
 
     if args.len() < 2 {
-        eprintln!("Usage: atsharp <fichier.algo> [--lex] [--ast] [--check]");
-        return ExitCode::FAILURE;
+        return atsharp::repl::run();
+    }
+
+    if args[1] == "--help" || args[1] == "-h" {
+        print_usage();
+        return ExitCode::SUCCESS;
     }
 
     let path = &args[1];
@@ -98,4 +102,16 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn print_usage() {
+    eprintln!("Usage :");
+    eprintln!("  atsharp                    Lance le REPL interactif");
+    eprintln!("  atsharp <fichier.algo>     Exécute un fichier");
+    eprintln!();
+    eprintln!("Options :");
+    eprintln!("  --lex        Affiche les tokens (debug)");
+    eprintln!("  --ast        Affiche l'arbre syntaxique (debug)");
+    eprintln!("  --check      Vérifie sans exécuter");
+    eprintln!("  -h, --help   Affiche cette aide");
 }

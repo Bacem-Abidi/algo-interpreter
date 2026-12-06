@@ -566,11 +566,18 @@ impl Interpreter {
 
     fn read_line(&mut self, line: usize, column: usize) -> Result<String, RuntimeError> {
         let mut buf = String::new();
-        self.input.read_line(&mut buf).map_err(|e| RuntimeError {
+        let n = self.input.read_line(&mut buf).map_err(|e| RuntimeError {
             message: format!("erreur de lecture : {}", e),
             line,
             column,
         })?;
+        if n == 0 {
+            return Err(RuntimeError {
+                message: "EOF inattendu (aucune entrée disponible)".to_string(),
+                line,
+                column,
+            });
+        }
         Ok(buf.trim_end_matches(&['\r', '\n'][..]).to_string())
     }
 
@@ -961,6 +968,71 @@ impl Interpreter {
                 }),
             },
         }
+    }
+
+
+
+    pub fn declare_var(&mut self, name: &str, ty: VarType) {
+        let v = match &ty {
+            VarType::Scalar(t) => Value::default_for(*t),
+            VarType::Array { element, bounds } => {
+                Value::Array(ArrayValue::new(*element, bounds.clone()))
+            }
+            VarType::FixedString(_) => Value::Str(String::new()),
+        };
+        self.globals.insert(name.to_string(), v);
+        self.globals_types.insert(name.to_string(), ty);
+    }
+
+    pub fn execute_statement(&mut self, stmt: &Stmt) -> Result<(), RuntimeError> {
+        match self.exec_stmt(stmt)? {
+            Flow::Normal => Ok(()),
+            Flow::Return(_) => Err(RuntimeError {
+                message: "`Retourner` en dehors d'une fonction".to_string(),
+                line: 0,
+                column: 0,
+            }),
+        }
+    }
+
+    pub fn evaluate_expr(&mut self, expr: &Expr) -> Result<Value, RuntimeError> {
+        self.eval_expr(expr)
+    }
+
+    pub fn reset(&mut self) {
+        self.globals.clear();
+        self.globals_types.clear();
+        self.global_consts.clear();
+        self.type_aliases.clear();
+        self.functions.clear();
+        self.frames.clear();
+    }
+
+    pub fn register_function(&mut self, func: Function) {
+        self.functions.insert(func.name.clone(), func);
+    }
+
+    pub fn globals_snapshot(&self) -> Vec<(String, VarType, Value)> {
+        let mut result: Vec<_> = self
+            .globals
+            .iter()
+            .filter_map(|(name, val)| {
+                self.globals_types
+                    .get(name)
+                    .map(|ty| (name.clone(), ty.clone(), val.clone()))
+            })
+            .collect();
+        result.sort_by(|a, b| a.0.cmp(&b.0));
+        result
+    }
+
+    pub fn resolve_repl_type(
+        &self,
+        ty: &VarTypeRef,
+        line: usize,
+        column: usize,
+    ) -> Result<VarType, RuntimeError> {
+        self.resolve_var_type_ref(ty, line, column)
     }
 
 }
