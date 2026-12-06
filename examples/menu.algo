@@ -1,0 +1,19 @@
+ALGORITHME Menu
+VARIABLE
+    choix : Entier
+DEBUT
+    ECRIRE("1 : Ajouter")
+    ECRIRE("2 : Supprimer")
+    ECRIRE("3 : Quitter")
+    ECRIRE("Choix : ")
+    LIRE(choix)
+
+    Selon choix Faire
+        Cas 1 :
+            ECRIRE("Ajout")
+        Cas 2, 3 :
+            ECRIRE("Suppression ou quitter")
+        Sinon
+            ECRIRE("Choix invalide")
+    FinSelon
+FIN

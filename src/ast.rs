@@ -177,6 +177,13 @@ pub enum Stmt {
         line: usize,
         column: usize,
     },
+    Selon {
+        expr: Expr,
+        cases: Vec<CaseBranch>,
+        otherwise: Option<Vec<Stmt>>,
+        line: usize,
+        column: usize,
+    },
     Return {
         value: Option<Expr>,
         line: usize,
@@ -189,6 +196,35 @@ pub enum Stmt {
         column: usize,
     },
 }
+
+#[derive(Debug, Clone)]
+pub struct CaseBranch {
+    pub values: Vec<CaseValue>,
+    pub body: Vec<Stmt>,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, Clone)]
+pub enum CaseValue {
+    Int(i64),
+    Real(f64),
+    Str(String),
+    Bool(bool),
+}
+
+impl CaseValue {
+    pub fn to_value(&self) -> crate::value::Value {
+        use crate::value::Value;
+        match self {
+            CaseValue::Int(n) => Value::Int(*n),
+            CaseValue::Real(x) => Value::Real(*x),
+            CaseValue::Str(s) => Value::Str(s.clone()),
+            CaseValue::Bool(b) => Value::Bool(*b),
+        }
+    }
+}
+
 
 #[derive(Debug, Clone)]
 pub enum Expr {

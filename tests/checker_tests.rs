@@ -599,3 +599,65 @@ Fin
 "#;
     assert!(check_source(src).is_empty());
 }
+
+#[test]
+fn selon_type_mismatch_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch : Chaîne
+DEBUT
+    Selon ch Faire
+        Cas 1 :
+            Ecrire("un")
+    FinSelon
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("incompatible") && m.contains("SELON")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn selon_duplicate_value_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    Selon x Faire
+        Cas 1 :
+            Ecrire("a")
+        Cas 2, 1 :
+            Ecrire("b")
+    FinSelon
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("dupliquée") && m.contains("SELON")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn selon_on_array_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    t : Tableau[1..3] de Entier
+DEBUT
+    Selon t Faire
+        Cas 1 :
+            Ecrire("un")
+    FinSelon
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("tableau") && m.contains("scalaire")),
+        "got: {:?}", errs
+    );
+}

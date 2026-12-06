@@ -436,6 +436,63 @@ impl Checker {
                 }
             }
 
+            Stmt::Selon {
+                expr,
+                cases,
+                otherwise,
+                line,
+                column,
+            } => {
+                let expr_ty = self.check_expr(expr);
+
+                // Duplicate detection across all cases
+                let mut seen: Vec<(&CaseValue, usize, usize)> = Vec::new();
+
+                for branch in cases {
+                    for v in &branch.values {
+                        let vt = case_value_type(v);
+                        if let Some(et) = expr_ty {
+                            if !compatible_for_equality(et, vt) {
+                                self.error(
+                                    format!(
+                                        "valeur de CAS de type `{}` incompatible avec `SELON` de type `{}`",
+                                        vt.name(),
+                                        et.name()
+                                    ),
+                                    branch.line,
+                                    branch.column,
+                                );
+                            }
+                        }
+                        if let Some((_, pl, pc)) =
+                            seen.iter().find(|(existing, _, _)| case_values_equal(existing, v))
+                        {
+                            self.error(
+                                format!(
+                                    "valeur dupliquée dans SELON (déjà vue à la ligne {}, colonne {})",
+                                    pl, pc
+                                ),
+                                branch.line,
+                                branch.column,
+                            );
+                        } else {
+                            seen.push((v, branch.line, branch.column));
+                        }
+                    }
+                    for s in &branch.body {
+                        self.check_stmt(s);
+                    }
+                }
+
+                if let Some(other) = otherwise {
+                    for s in other {
+                        self.check_stmt(s);
+                    }
+                }
+
+                let _ = (line, column); // used implicitly via branch positions
+            }
+
             Stmt::If {
                 condition,
                 then_block,
@@ -1505,3 +1562,24 @@ fn compatible_for_equality(a: Type, b: Type) -> bool {
     a == b || (is_numeric(a) && is_numeric(b))
 }
 
+fn case_value_type(v: &CaseValue) -> Type {
+    match v {
+        CaseValue::Int(_) => Type::Entier,
+        CaseValue::Real(_) => Type::Reel,
+        CaseValue::Str(_) => Type::Chaine,
+        CaseValue::Bool(_) => Type::Booleen,
+    }
+}
+
+fn case_values_equal(a: &CaseValue, b: &CaseValue) -> bool {
+    match (a, b) {
+        (CaseValue::Int(x), CaseValue::Int(y)) => x == y,
+        (CaseValue::Real(x), CaseValue::Real(y)) => x == y,
+        (CaseValue::Int(x), CaseValue::Real(y)) | (CaseValue::Real(y), CaseValue::Int(x)) => {
+            (*x as f64) == *y
+        }
+        (CaseValue::Str(x), CaseValue::Str(y)) => x == y,
+        (CaseValue::Bool(x), CaseValue::Bool(y)) => x == y,
+        _ => false,
+    }
+}

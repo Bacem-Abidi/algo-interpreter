@@ -841,3 +841,208 @@ FIN
     assert_eq!(code, 0, "stderr: {}", err);
     assert_eq!(out, "R\nR\n");
 }
+
+#[test]
+fn selon_simple_match() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    x <- 2
+    Selon x Faire
+        Cas 1 :
+            ECRIRE("un")
+        Cas 2 :
+            ECRIRE("deux")
+        Cas 3 :
+            ECRIRE("trois")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "deux\n");
+}
+
+#[test]
+fn selon_multi_value_case() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    x <- 3
+    Selon x Faire
+        Cas 1, 2 :
+            ECRIRE("petit")
+        Cas 3, 4, 5 :
+            ECRIRE("moyen")
+        Sinon
+            ECRIRE("grand")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "moyen\n");
+}
+
+#[test]
+fn selon_sinon_fallback() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    x <- 99
+    Selon x Faire
+        Cas 1 :
+            ECRIRE("un")
+        Sinon
+            ECRIRE("autre")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "autre\n");
+}
+
+#[test]
+fn selon_no_match_no_sinon() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    x <- 99
+    Selon x Faire
+        Cas 1 :
+            ECRIRE("un")
+        Cas 2 :
+            ECRIRE("deux")
+    FinSelon
+    ECRIRE("après")
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "après\n");
+}
+
+#[test]
+fn selon_strings() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    jour : Chaîne
+DEBUT
+    jour <- "samedi"
+    Selon jour Faire
+        Cas "lundi", "mardi", "mercredi", "jeudi", "vendredi" :
+            ECRIRE("semaine")
+        Cas "samedi", "dimanche" :
+            ECRIRE("week-end")
+        Sinon
+            ECRIRE("jour inconnu")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "week-end\n");
+}
+
+#[test]
+fn selon_booleans() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ok : Booléen
+DEBUT
+    ok <- Vrai
+    Selon ok Faire
+        Cas Vrai :
+            ECRIRE("oui")
+        Cas Faux :
+            ECRIRE("non")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "oui\n");
+}
+
+#[test]
+fn selon_returns_from_function() {
+    let src = r#"
+Fonction Nombre(n : Entier) : Chaîne
+Début
+    Selon n Faire
+        Cas 1 :
+            Retourner "un"
+        Cas 2 :
+            Retourner "deux"
+    FinSelon
+    Retourner "autre"
+Fin
+
+ALGORITHME T
+VARIABLE
+    r : Chaîne
+DEBUT
+    r <- Nombre(2)
+    ECRIRE(r)
+    r <- Nombre(42)
+    ECRIRE(r)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "deux\nautre\n");
+}
+
+#[test]
+fn selon_negative_case_value() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    x <- -1
+    Selon x Faire
+        Cas -1 :
+            ECRIRE("moins un")
+        Cas 1 :
+            ECRIRE("un")
+        Sinon
+            ECRIRE("autre")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "moins un\n");
+}
+
+#[test]
+fn selon_inline_case_body() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    x <- 2
+    Selon x Faire
+        Cas 1: ECRIRE("un")
+        Cas 2: ECRIRE("deux")
+        Cas 3: ECRIRE("trois")
+    FinSelon
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "deux\n");
+}

@@ -395,6 +395,7 @@ impl Parser {
             TokenKind::Ecrire    => self.parse_write(),
             TokenKind::Lire      => self.parse_read(),
             TokenKind::Retourner => self.parse_return(),
+            TokenKind::Selon => self.parse_selon(),
             TokenKind::Ident(_) | TokenKind::A => {
                 if matches!(self.peek_at(1), Some(TokenKind::LParen)) {
                     self.parse_call_stmt()
@@ -456,6 +457,101 @@ impl Parser {
         } else {
             Ok(AssignTarget::Var(name))
         }
+    }
+
+    fn parse_selon(&mut self) -> Result<Stmt, ParseError> {
+        let tok = self.advance(); // consume `Selon`
+        let expr = self.parse_expr()?;
+        self.expect(TokenKind::Faire, "`Faire`")?;
+        self.skip_newlines();
+
+        let mut cases = Vec::new();
+        while self.check(&TokenKind::Cas) {
+            let case_tok = self.advance(); // consume `Cas`
+            let mut values = vec![self.parse_case_value()?];
+            while self.eat(&TokenKind::Comma) {
+                values.push(self.parse_case_value()?);
+            }
+            self.expect(TokenKind::Colon, "`:`")?;
+            self.skip_newlines();
+            let body = self.parse_block(&[
+                TokenKind::Cas,
+                TokenKind::Sinon,
+                TokenKind::FinSelon,
+            ])?;
+            cases.push(CaseBranch {
+                values,
+                body,
+                line: case_tok.line,
+                column: case_tok.column,
+            });
+            self.skip_newlines();
+        }
+
+        let otherwise = if self.eat(&TokenKind::Sinon) {
+            // `Sinon` has an optional `:` — accept either form
+            self.eat(&TokenKind::Colon);
+            self.skip_newlines();
+            Some(self.parse_block(&[TokenKind::FinSelon])?)
+        } else {
+            None
+        };
+
+        self.expect(TokenKind::FinSelon, "`FinSelon`")?;
+        Ok(Stmt::Selon {
+            expr,
+            cases,
+            otherwise,
+            line: tok.line,
+            column: tok.column,
+        })
+    }
+
+    fn parse_case_value(&mut self) -> Result<CaseValue, ParseError> {
+        let neg = self.eat(&TokenKind::Minus);
+        let tok = self.current().clone();
+        let v = match (&tok.kind, neg) {
+            (TokenKind::Integer(n), false) => {
+                let n = *n;
+                self.advance();
+                CaseValue::Int(n)
+            }
+            (TokenKind::Integer(n), true) => {
+                let n = -*n;
+                self.advance();
+                CaseValue::Int(n)
+            }
+            (TokenKind::Real(x), false) => {
+                let x = *x;
+                self.advance();
+                CaseValue::Real(x)
+            }
+            (TokenKind::Real(x), true) => {
+                let x = -*x;
+                self.advance();
+                CaseValue::Real(x)
+            }
+            (TokenKind::Str(s), false) => {
+                let s = s.clone();
+                self.advance();
+                CaseValue::Str(s)
+            }
+            (TokenKind::Vrai, false) => {
+                self.advance();
+                CaseValue::Bool(true)
+            }
+            (TokenKind::Faux, false) => {
+                self.advance();
+                CaseValue::Bool(false)
+            }
+            _ => {
+                return Err(ParseError::unexpected(
+                    &tok,
+                    "une valeur littérale (entier, réel, chaîne ou booléen)",
+                ))
+            }
+        };
+        Ok(v)
     }
 
     fn parse_if(&mut self) -> Result<Stmt, ParseError> {
@@ -593,7 +689,9 @@ impl Parser {
                 | TokenKind::FinSi
                 | TokenKind::FinPour
                 | TokenKind::FinTantQue
+                | TokenKind::FinSelon
                 | TokenKind::Sinon
+                | TokenKind::Cas
                 | TokenKind::Eof
         ) {
             None

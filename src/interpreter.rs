@@ -166,6 +166,26 @@ impl Interpreter {
                 Ok(Flow::Normal)
             }
 
+            Stmt::Selon {
+                expr,
+                cases,
+                otherwise,
+                ..
+            } => {
+                let v = self.eval_expr(expr)?;
+                for branch in cases {
+                    for cv in &branch.values {
+                        if values_equal(&cv.to_value(), &v) {
+                            return self.exec_block(&branch.body);
+                        }
+                    }
+                }
+                match otherwise {
+                    Some(other) => self.exec_block(other),
+                    None => Ok(Flow::Normal),
+                }
+            }
+
             Stmt::If {
                 condition,
                 then_block,
