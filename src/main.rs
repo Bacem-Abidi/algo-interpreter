@@ -14,6 +14,11 @@ fn main() -> ExitCode {
         return atsharp::repl::run();
     }
 
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("atsharp {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+
     if args[1] == "--help" || args[1] == "-h" {
         print_usage();
         return ExitCode::SUCCESS;

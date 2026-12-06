@@ -2,8 +2,22 @@
 name = "atsharp"
 version = "0.1.0"
 edition = "2021"
-description = "AT# — interpreter for Tunisian algorithmic notation (.algo)"
+rust-version = "1.70"
+description = "AT# — Interpréteur pour l'algorithmique tunisienne (pseudo-code .algo)"
 license = "MIT"
+authors = ["Bacem Abidi"]
+repository = "https://github.com/Bacem-Abidi/algo-interpreter"
+homepage = "https://github.com/Bacem-Abidi/algo-interpreter"
+documentation = "https://github.com/Bacem-Abidi/algo-interpreter#readme"
+readme = "README.md"
+keywords = ["algorithme", "interpreter", "tunisia", "education", "at-sharp"]
+categories = ["command-line-utilities", "development-tools", "education"]
+
+[package.metadata.wix]
+upgrade-guid = "60DF5C8A-B3DE-4409-9C3C-79EB755676F9"
+path-guid = "5A6602C0-3544-4333-8BD8-DC926706AEE0"
+license = false
+eula = false
 
 [lib]
 name = "atsharp"
@@ -17,3 +31,9 @@ path = "src/main.rs"
 opt-level = 3
 lto = true
 strip = true
+codegen-units = 1
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
