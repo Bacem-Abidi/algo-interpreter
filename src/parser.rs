@@ -250,7 +250,25 @@ impl Parser {
             let element = self.parse_type_ref()?;
             Ok(VarTypeRef::Array { element, bounds })
         } else {
-            Ok(VarTypeRef::Scalar(self.parse_type_ref()?))
+            let scalar = self.parse_type_ref()?;
+            // `Chaîne[N]` — fixed-capacity string
+            if matches!(&scalar, TypeRef::Builtin(Type::Chaine))
+                && self.check(&TokenKind::LBracket)
+            {
+                let tok = self.current().clone();
+                self.advance(); // `[`
+                let n = self.expect_int_literal("taille maximale (entier >= 1)")?;
+                if n < 1 {
+                    return Err(ParseError {
+                        message: format!("taille maximale de chaîne invalide : {} (doit être >= 1)", n),
+                        line: tok.line,
+                        column: tok.column,
+                    });
+                }
+                self.expect(TokenKind::RBracket, "`]`")?;
+                return Ok(VarTypeRef::FixedString(n as usize));
+            }
+            Ok(VarTypeRef::Scalar(scalar))
         }
     }
 
@@ -441,18 +459,35 @@ impl Parser {
     }
 
     fn parse_if(&mut self) -> Result<Stmt, ParseError> {
-        let tok = self.advance();
+        let tok = self.advance(); // consume `Si`
+        let stmt = self.parse_if_after_si(tok)?;
+        self.expect(TokenKind::FinSi, "`FinSi`")?;
+        Ok(stmt)
+    }
+
+    /// Parses the part of an `Si` statement after `Si` has been consumed,
+    /// including any `Sinon Si` chain. Does NOT consume the trailing `FinSi` —
+    /// the outermost `parse_if` does.
+    fn parse_if_after_si(&mut self, tok: Token) -> Result<Stmt, ParseError> {
         let condition = self.parse_expr()?;
         self.expect(TokenKind::Alors, "`Alors`")?;
         self.skip_newlines();
         let then_block = self.parse_block(&[TokenKind::Sinon, TokenKind::FinSi])?;
+
         let else_block = if self.eat(&TokenKind::Sinon) {
             self.skip_newlines();
-            Some(self.parse_block(&[TokenKind::FinSi])?)
+            if self.check(&TokenKind::Si) {
+                // `Sinon Si` — desugar into a nested If as the sole element of else_block
+                let tok2 = self.advance(); // consume `Si`
+                let nested = self.parse_if_after_si(tok2)?;
+                Some(vec![nested])
+            } else {
+                Some(self.parse_block(&[TokenKind::FinSi])?)
+            }
         } else {
             None
         };
-        self.expect(TokenKind::FinSi, "`FinSi`")?;
+
         Ok(Stmt::If {
             condition,
             then_block,

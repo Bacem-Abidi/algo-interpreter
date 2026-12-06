@@ -1,0 +1,23 @@
+ALGORITHME Mentions
+VARIABLE
+    eleve : Chaîne[20]
+    note : Réel
+DEBUT
+    ECRIRE("Élève : ")
+    LIRE(eleve)
+    ECRIRE("Note : ")
+    LIRE(note)
+
+    ECRIRE(eleve, " : ")
+    Si note >= 16 Alors
+        ECRIRE("Excellent")
+    Sinon Si note >= 14 Alors
+        ECRIRE("Très bien")
+    Sinon Si note >= 12 Alors
+        ECRIRE("Bien")
+    Sinon Si note >= 10 Alors
+        ECRIRE("Passable")
+    Sinon
+        ECRIRE("Ajourné")
+    FinSi
+FIN

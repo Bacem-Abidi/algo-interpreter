@@ -565,3 +565,37 @@ Fin
         "got: {:?}", errs
     );
 }
+
+#[test]
+fn fixed_string_as_for_var_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch : Chaîne[5]
+DEBUT
+    Pour ch De 1 A 5 Faire
+        Ecrire(ch)
+    FinPour
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("variable de boucle") && m.contains("Chaîne")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn fixed_string_alias_is_accepted() {
+    let src = r#"
+ALGORITHME T
+Type
+    CIN = Chaîne[8]
+VARIABLE
+    c : CIN
+DEBUT
+    c <- "12345678"
+Fin
+"#;
+    assert!(check_source(src).is_empty());
+}

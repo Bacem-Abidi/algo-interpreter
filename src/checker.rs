@@ -134,6 +134,7 @@ impl Checker {
                         );
                         None
                     }
+                    Some(VarType::FixedString(_)) => Some(Type::Chaine),
                     None => {
                         self.error(format!("type `{}` non déclaré", n), f.line, f.column);
                         None
@@ -371,6 +372,36 @@ impl Checker {
                                 *line,
                                 *column,
                             ),
+                            Some(VarType::FixedString(n)) => {
+                                // Type check as Chaîne
+                                if let Some(vty) = value_ty {
+                                    if !is_assignable(vty, Type::Chaine) {
+                                        self.error(
+                                            format!(
+                                                "impossible d'affecter une valeur de type `{}` à la variable `{}` de type `Chaîne[{}]`",
+                                                vty.name(), name, n
+                                            ),
+                                            *line,
+                                            *column,
+                                        );
+                                    }
+                                }
+                                // Compile-time capacity check for string literals
+                                if let Expr::Str(s) = value {
+                                    let len = s.chars().count();
+                                    if len > n {
+                                        self.error(
+                                            format!(
+                                                "chaîne trop longue pour `{}` : {} caractères, capacité {}",
+                                                name, len, n
+                                            ),
+                                            *line,
+                                            *column,
+                                        );
+                                    }
+                                }
+                            }
+
                             Some(VarType::Scalar(ty)) => {
                                 if let Some(vty) = value_ty {
                                     if !is_assignable(vty, ty) {
@@ -486,6 +517,14 @@ impl Checker {
                         *line,
                         *column,
                     ),
+                    Some(VarType::FixedString(_)) => self.error(
+                        format!(
+                            "la variable de boucle `{}` doit être de type `Entier`, trouvée `Chaîne`",
+                            var
+                        ),
+                        *line,
+                        *column,
+                    ),
                 }
                 if let Some(t) = self.check_expr(start) {
                     if t != Type::Entier {
@@ -554,6 +593,7 @@ impl Checker {
                                     *line,
                                     *column,
                                 ),
+                                Some(VarType::FixedString(_)) => {}
                                 Some(VarType::Scalar(_)) => {}
                             }
                         }
@@ -693,6 +733,7 @@ impl Checker {
             Expr::Bool(_) => Some(Type::Booleen),
 
             Expr::Ident { name, line, column } => match self.lookup(name) {
+                Some(VarType::FixedString(_)) => Some(Type::Chaine),
                 Some(VarType::Scalar(t)) => Some(t),
                 Some(VarType::Array { .. }) => {
                     self.error(
@@ -970,7 +1011,7 @@ impl Checker {
             }
         };
         // Special case: strings are indexable (returns a 1-character Chaîne)
-        if let VarType::Scalar(Type::Chaine) = var_ty {
+        if let VarType::Scalar(Type::Chaine) | VarType::FixedString(_) = var_ty {
             if indices.len() != 1 {
                 self.error(
                     format!(
@@ -1011,6 +1052,7 @@ impl Checker {
                 return None;
             }
             VarType::Array { element, bounds } => (element, bounds),
+            VarType::FixedString(_) => unreachable!("handled by the string special case above"),
         };
 
         if indices.len() != bounds.len() {
@@ -1094,11 +1136,44 @@ impl Checker {
                             *vl,
                             *vc,
                         ),
+                        Some(VarType::FixedString(_)) => self.error(                    // ← add
+                            format!("argument {} : un tableau est attendu, `{}` est une chaîne", i + 1, vname),
+                            *vl, *vc,
+                        ),
                         None => self.error(
                             format!("variable `{}` non déclarée", vname),
                             *vl,
                             *vc,
                         ),
+                    }
+                }
+                (VarType::FixedString(n), _) => {
+                    if let Some(t) = self.check_expr(arg) {
+                        if !is_assignable(t, Type::Chaine) {
+                            self.error(
+                                format!(
+                                    "argument {} : `Chaîne` attendu, trouvé `{}`",
+                                    i + 1,
+                                    t.name()
+                                ),
+                                line,
+                                column,
+                            );
+                        }
+                    }
+                    if let Expr::Str(s) = arg {
+                        if s.chars().count() > *n {
+                            self.error(
+                                format!(
+                                    "argument {} : chaîne trop longue ({} caractères pour capacité {})",
+                                    i + 1,
+                                    s.chars().count(),
+                                    n
+                                ),
+                                line,
+                                column,
+                            );
+                        }
                     }
                 }
                 (VarType::Scalar(ty), _) => {
@@ -1134,6 +1209,7 @@ impl Checker {
         column: usize,
     ) -> Option<VarType> {
         match ty {
+            VarTypeRef::FixedString(n) => Some(VarType::FixedString(*n)),
             VarTypeRef::Scalar(TypeRef::Builtin(t)) => Some(VarType::Scalar(*t)),
             VarTypeRef::Scalar(TypeRef::Named(n)) => match self.type_aliases.get(n).cloned() {
                 Some(vt) => Some(vt),
@@ -1158,6 +1234,7 @@ impl Checker {
                             );
                             None
                         }
+                        Some(VarType::FixedString(_)) => Some(Type::Chaine),
                         None => {
                             self.error(format!("type `{}` non déclaré", n), line, column);
                             None
@@ -1212,6 +1289,7 @@ impl Checker {
                         );
                         None
                     }
+                    Some(VarType::FixedString(_)) => Some(Type::Chaine),
                     None => {
                         self.error(format!("type `{}` non déclaré", n), c.line, c.column);
                         None
@@ -1269,6 +1347,7 @@ impl Checker {
                         );
                         None
                     }
+                    Some(VarType::FixedString(_)) => Some(Type::Chaine),
                     None => {
                         self.error(format!("type `{}` non déclaré", n), c.line, c.column);
                         None

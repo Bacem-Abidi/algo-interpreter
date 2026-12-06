@@ -704,3 +704,140 @@ FIN
         err
     );
 }
+
+#[test]
+fn sinon_si_chain() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    n : Entier
+DEBUT
+    n <- 15
+    Si n >= 16 Alors
+        ECRIRE("A")
+    Sinon Si n >= 14 Alors
+        ECRIRE("B")
+    Sinon Si n >= 12 Alors
+        ECRIRE("C")
+    Sinon
+        ECRIRE("D")
+    FinSi
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "B\n");
+}
+
+#[test]
+fn sinon_si_falls_to_final_sinon() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    n : Entier
+DEBUT
+    n <- 5
+    Si n >= 16 Alors
+        ECRIRE("A")
+    Sinon Si n >= 14 Alors
+        ECRIRE("B")
+    Sinon Si n >= 12 Alors
+        ECRIRE("C")
+    Sinon
+        ECRIRE("D")
+    FinSi
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "D\n");
+}
+
+#[test]
+fn fixed_string_accepts_short_value() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch : Chaîne[10]
+DEBUT
+    ch <- "abc"
+    ECRIRE(ch)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "abc\n");
+}
+
+#[test]
+fn fixed_string_compile_time_literal_check() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch : Chaîne[3]
+DEBUT
+    ch <- "abcdef"
+FIN
+"#;
+    let (_, err, code) = run_bin(src, "");
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("chaîne trop longue") && err.contains("capacité 3"),
+        "stderr: {}", err
+    );
+}
+
+#[test]
+fn fixed_string_runtime_check_via_expression() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch, long : Chaîne[3]
+    src : Chaîne
+DEBUT
+    src <- "abcdef"
+    ch <- src
+FIN
+"#;
+    let (_, err, code) = run_bin(src, "");
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("chaîne trop longue"),
+        "stderr: {}", err
+    );
+}
+
+#[test]
+fn fixed_string_read_checks_length() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch : Chaîne[3]
+DEBUT
+    LIRE(ch)
+FIN
+"#;
+    let (_, err, code) = run_bin(src, "abcdef\n");
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("saisie trop longue"),
+        "stderr: {}", err
+    );
+}
+
+#[test]
+fn fixed_string_indexing_works() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    ch : Chaîne[10]
+DEBUT
+    ch <- "RADAR"
+    ECRIRE(ch[1])
+    ECRIRE(ch[5])
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "R\nR\n");
+}

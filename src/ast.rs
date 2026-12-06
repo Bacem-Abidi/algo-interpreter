@@ -55,6 +55,7 @@ pub enum Type {
 pub enum VarType {
     Scalar(Type),
     Array { element: Type, bounds: Vec<(i64, i64)> },
+    FixedString(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +68,7 @@ pub enum TypeRef {
 pub enum VarTypeRef {
     Scalar(TypeRef),
     Array { element: TypeRef, bounds: Vec<(i64, i64)> },
+    FixedString(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -99,11 +101,14 @@ impl VarType {
         match self {
             VarType::Scalar(t) => *t,
             VarType::Array { element, .. } => *element,
+            VarType::FixedString(_) => Type::Chaine,
         }
     }
+
     pub fn is_array(&self) -> bool {
         matches!(self, VarType::Array { .. })
     }
+
     pub fn name(&self) -> String {
         match self {
             VarType::Scalar(t) => t.name().to_string(),
@@ -114,6 +119,7 @@ impl VarType {
                     .collect();
                 format!("Tableau[{}] de {}", dims.join(", "), element.name())
             }
+            VarType::FixedString(n) => format!("Chaîne[{}]", n),
         }
     }
 }

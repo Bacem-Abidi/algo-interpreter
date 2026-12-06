@@ -129,6 +129,7 @@ impl Interpreter {
                     VarType::Array { element, bounds } => {
                         Value::Array(ArrayValue::new(*element, bounds.clone()))
                     }
+                    VarType::FixedString(_) => Value::Str(String::new()),
                 };
                 self.globals.insert(name.clone(), v);
                 self.globals_types.insert(name.clone(), resolved.clone());
@@ -264,6 +265,21 @@ impl Interpreter {
                                         column: *column,
                                     })?;
                                     self.set_var(name, v)?;
+                                }
+                                VarType::FixedString(n) => {
+                                    let raw = self.read_line(*line, *column)?;
+                                    let len = raw.chars().count();
+                                    if len > n {
+                                        return Err(RuntimeError {
+                                            message: format!(
+                                                "saisie trop longue pour `{}` : {} caractères, capacité {}",
+                                                name, len, n
+                                            ),
+                                            line: *line,
+                                            column: *column,
+                                        });
+                                    }
+                                    self.set_var(name, Value::Str(raw))?;
                                 }
                                 VarType::Array { .. } => {
                                     return Err(RuntimeError {
@@ -556,6 +572,22 @@ impl Interpreter {
                     VarType::Scalar(t) => {
                         self.set_var(name, coerce_assign(v, t))
                     }
+                    VarType::FixedString(n) => {
+                        if let Value::Str(s) = &v {
+                            let len = s.chars().count();
+                            if len > n {
+                                return Err(RuntimeError {
+                                    message: format!(
+                                        "chaîne trop longue pour `{}` : {} caractères, capacité {}",
+                                        name, len, n
+                                    ),
+                                    line,
+                                    column,
+                                });
+                            }
+                        }
+                        self.set_var(name, v)
+                    }
                     VarType::Array { .. } => Err(RuntimeError {
                         message: format!("affectation de tableau entier non supportée"),
                         line,
@@ -696,6 +728,22 @@ impl Interpreter {
         // --- 3a. Bind parameters ---
         for (param, val) in func.params.iter().zip(arg_vals) {
             let resolved = self.resolve_var_type_ref(&param.ty, param.line, param.column)?;
+            if let VarType::FixedString(n) = &resolved {
+                if let Value::Str(s) = &val {
+                    if s.chars().count() > *n {
+                        return Err(RuntimeError {
+                            message: format!(
+                                "argument `{}` : chaîne trop longue ({} caractères pour capacité {})",
+                                param.name,
+                                s.chars().count(),
+                                n
+                            ),
+                            line,
+                            column,
+                        });
+                    }
+                }
+            }
             frame.vars.insert(param.name.clone(), val);
             frame.types.insert(param.name.clone(), resolved);
         }
@@ -718,6 +766,7 @@ impl Interpreter {
                     VarType::Array { element, bounds } => {
                         Value::Array(ArrayValue::new(*element, bounds.clone()))
                     }
+                    VarType::FixedString(_) => Value::Str(String::new()),
                 };
                 frame.vars.insert(vname.clone(), v);
                 frame.types.insert(vname.clone(), resolved.clone());
@@ -803,6 +852,7 @@ impl Interpreter {
         column: usize,
     ) -> Result<VarType, RuntimeError> {
         match ty {
+            VarTypeRef::FixedString(n) => Ok(VarType::FixedString(*n)),
             VarTypeRef::Scalar(TypeRef::Builtin(t)) => Ok(VarType::Scalar(*t)),
             VarTypeRef::Scalar(TypeRef::Named(n)) => self
                 .type_aliases
@@ -826,6 +876,7 @@ impl Interpreter {
                             line,
                             column,
                         }),
+                        Some(VarType::FixedString(_)) => Ok(Type::Chaine),
                         None => Err(RuntimeError {
                             message: format!("type `{}` non déclaré", n),
                             line,
@@ -882,6 +933,7 @@ impl Interpreter {
                     line,
                     column,
                 }),
+                Some(VarType::FixedString(_)) => Ok(Type::Chaine),
                 None => Err(RuntimeError {
                     message: format!("type `{}` non déclaré", n),
                     line,
