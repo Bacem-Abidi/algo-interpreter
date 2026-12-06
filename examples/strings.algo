@@ -1,0 +1,35 @@
+ALGORITHME Demo_Chaines
+VARIABLE
+    ch1, ch2, tmp : Chaîne
+    n, pos, lg : Entier
+DEBUT
+    ch1 <- "Bonjour"
+    ECRIRE("Longueur : ", Longueur(ch1))
+
+    ch2 <- "jour"
+    ECRIRE("Trouve(\"jour\") : ", Trouve(ch1, ch2))
+    ECRIRE("Trouve(\"xyz\")  : ", Trouve(ch1, "xyz"))
+
+    Concaténer(ch1, " à tous")
+    ECRIRE("Concaténé    : ", ch1)
+
+    ch1 <- "Bonjour"
+    Sous_Chaîne(ch1, tmp, 4)
+    ECRIRE("Sous_Chaîne(4)     : ", tmp)
+
+    Sous_Chaîne(ch1, tmp, 1, 3)
+    ECRIRE("Sous_Chaîne(1, 3)  : ", tmp)
+
+    ECRIRE("Majuscule : ", Majuscule(ch1))
+    ECRIRE("Minuscule : ", Minuscule(ch1))
+
+    ch2 <- "42"
+    n <- Valeur(ch2)
+    ECRIRE("Valeur(\"42\") + 1 = ", n + 1)
+
+    ECRIRE("ConvCh(3.14) = ", ConvCh(3.14))
+    ECRIRE("Abs(-5) = ", Abs(-5))
+    ECRIRE("Racine(16) = ", Racine(16))
+    ECRIRE("Arrondi(3.7) = ", Arrondi(3.7))
+    ECRIRE("Puissance(2, 10) = ", Puissance(2, 10))
+FIN

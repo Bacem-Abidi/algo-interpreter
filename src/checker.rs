@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::ast::*;
+use crate::builtins::{self, ArgKind, BuiltinSig, RetType};
 
 #[derive(Debug, Clone)]
 pub struct SemanticError {
@@ -92,6 +93,17 @@ impl Checker {
 
         // 2. Register function signatures
         for f in &program.functions {
+            if builtins::lookup(&f.name).is_some() {
+                self.error(
+                    format!(
+                        "`{}` est une fonction/procédure prédéfinie, choisissez un autre nom",
+                        f.name
+                    ),
+                    f.line,
+                    f.column,
+                );
+                continue;
+            }
             if let Some(existing) = self.functions.get(&f.name) {
                 self.error(
                     format!(
@@ -601,6 +613,23 @@ impl Checker {
                 }
             }
             Stmt::CallStmt { name, args, line, column } => {
+                // Builtin?
+                if let Some(sig) = builtins::lookup(name) {
+                    if sig.ret != RetType::None {
+                        self.error(
+                            format!(
+                                "`{}` est une fonction prédéfinie, pas une procédure ; utilisez son résultat dans une expression",
+                                name
+                            ),
+                            *line,
+                            *column,
+                        );
+                    }
+                    self.check_builtin_call(name,&sig, args, *line, *column);
+                    return;
+                }
+
+                // User procedure (unchanged logic)
                 match self.functions.get(name).cloned() {
                     None => {
                         if self.lookup(name).is_some() {
@@ -621,7 +650,7 @@ impl Checker {
                         if sig.return_type.is_some() {
                             self.error(
                                 format!(
-                                    "`{}` est une fonction, pas une procédure ; utilisez son résultat dans une expression",
+                                    "`{}` est une fonction, pas une procédure",
                                     name
                                 ),
                                 *line,
@@ -690,12 +719,33 @@ impl Checker {
             } => self.check_index_target(name, indices, *line, *column),
 
             Expr::Call { name, args, line, column } => {
+                // Builtin?
+                if let Some(sig) = builtins::lookup(name) {
+                    if sig.ret == RetType::None {
+                        self.error(
+                            format!(
+                                "`{}` est une procédure prédéfinie, pas une fonction",
+                                name
+                            ),
+                            *line,
+                            *column,
+                        );
+                        self.check_builtin_call(name,&sig, args, *line, *column);
+                        return None;
+                    }
+                    return self.check_builtin_call(name,&sig, args, *line, *column);
+                }
+
+                // User function (unchanged logic)
                 let sig = match self.functions.get(name).cloned() {
                     Some(s) => s,
                     None => {
                         if self.lookup(name).is_some() {
-                            let kind = if self.is_constant_name(name) { "une constante" } else { "une variable" };
-                            self.error(format!("`{}` est {}, pas une fonction", name, kind), *line, *column);
+                            self.error(
+                                format!("`{}` est une variable, pas une fonction", name),
+                                *line,
+                                *column,
+                            );
                         } else {
                             self.error(
                                 format!("fonction `{}` non déclarée", name),
@@ -1258,6 +1308,88 @@ impl Checker {
                     is_constant: true,
                 },
             );
+        }
+    }
+
+
+    fn check_builtin_call(
+        &mut self,
+        name: &str,
+        sig: &BuiltinSig,
+        args: &[Expr],
+        line: usize,
+        column: usize,
+    ) -> Option<Type> {
+        if args.len() < sig.min_args || args.len() > sig.max_args {
+            let range = if sig.min_args == sig.max_args {
+                format!("{}", sig.min_args)
+            } else {
+                format!("{} à {}", sig.min_args, sig.max_args)
+            };
+            self.error(
+                format!(
+                    "`{}` attend {} argument{}, {} fourni{}",
+                    name,
+                    range,
+                    if sig.max_args > 1 { "s" } else { "" },
+                    args.len(),
+                    if args.len() > 1 { "s" } else { "" },
+                ),
+                line,
+                column,
+            );
+        }
+
+        let mut arg_types: Vec<Option<Type>> = Vec::with_capacity(args.len());
+        for (i, arg) in args.iter().enumerate() {
+            let kind = sig.arg_kinds.get(i).copied().unwrap_or(ArgKind::Any);
+
+            if sig.mutated_arg == Some(i) && !matches!(arg, Expr::Ident { .. }) {
+                self.error(
+                    format!(
+                        "argument {} : une variable est attendue (modifiée en place)",
+                        i + 1
+                    ),
+                    line,
+                    column,
+                );
+            }
+
+            let t = self.check_expr(arg);
+            if let Some(ty) = t {
+                let ok = match kind {
+                    ArgKind::Num => is_numeric(ty),
+                    ArgKind::Int => ty == Type::Entier,
+                    ArgKind::Str => ty == Type::Chaine,
+                    ArgKind::Bool => ty == Type::Booleen,
+                    ArgKind::Any => true,
+                };
+                if !ok {
+                    self.error(
+                        format!(
+                            "argument {} : `{}` attendu, trouvé `{}`",
+                            i + 1,
+                            builtins::kind_name(kind),
+                            ty.name()
+                        ),
+                        line,
+                        column,
+                    );
+                }
+            }
+            arg_types.push(t);
+        }
+
+        match sig.ret {
+            RetType::None => None,
+            RetType::Fixed(t) => Some(t),
+            RetType::Numeric => {
+                let all_int = arg_types.iter().all(|t| match t {
+                    Some(Type::Reel) => false,
+                    _ => true,
+                });
+                Some(if all_int { Type::Entier } else { Type::Reel })
+            }
         }
     }
 

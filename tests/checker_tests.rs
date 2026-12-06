@@ -258,7 +258,7 @@ Fin
 #[test]
 fn wrong_arg_count_is_rejected() {
     let src = r#"
-Fonction Carre(x : Entier) : Entier
+Fonction Double(x : Entier) : Entier
 Début
     Retourner x * x
 Fin
@@ -267,7 +267,7 @@ Algorithme Bad
 Variables
     r : Entier
 Début
-    r <- Carre(1, 2)
+    r <- Double(1, 2)
 Fin
 "#;
     let errs = check_source(src);

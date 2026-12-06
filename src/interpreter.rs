@@ -3,6 +3,7 @@ use std::io::{self, BufRead, BufReader, Write};
 
 use crate::ast::*;
 use crate::value::{ArrayValue, Value};
+use crate::builtins;
 
 const MAX_CALL_DEPTH: usize = 10_000;
 
@@ -305,6 +306,23 @@ impl Interpreter {
             }
 
             Stmt::CallStmt { name, args, line, column } => {
+                if let Some(sig) = builtins::lookup(name) {
+                    if sig.ret == builtins::RetType::None {
+                        let mut arg_vals: Vec<Value> = args
+                            .iter()
+                            .map(|a| self.eval_expr(a))
+                            .collect::<Result<_, _>>()?;
+                        builtins::execute_procedure(name, &mut arg_vals, *line, *column)?;
+
+                        // Write back mutated arg (var only — checker enforced)
+                        if let Some(idx) = sig.mutated_arg {
+                            if let Expr::Ident { name: var_name, .. } = &args[idx] {
+                                self.set_var(var_name, arg_vals[idx].clone())?;
+                            }
+                        }
+                        return Ok(Flow::Normal);
+                    }
+                }
                 self.call(name, args, *line, *column)?;
                 Ok(Flow::Normal)
             }
@@ -400,7 +418,18 @@ impl Interpreter {
                 }
             }
 
-            Expr::Call { name, args, line, column } => self.call(name, args, *line, *column),
+            Expr::Call { name, args, line, column } => {
+                if let Some(sig) = builtins::lookup(name) {
+                    if sig.ret != builtins::RetType::None {
+                        let arg_vals: Vec<Value> = args
+                            .iter()
+                            .map(|a| self.eval_expr(a))
+                            .collect::<Result<_, _>>()?;
+                        return builtins::execute_function(name, &arg_vals, *line, *column);
+                    }
+                }
+                self.call(name, args, *line, *column)
+            }
 
 
             Expr::Unary {

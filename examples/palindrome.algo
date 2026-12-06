@@ -1,0 +1,24 @@
+Fonction Palindrome(ch : Chaîne) : Booléen
+VARIABLE
+    i, n : Entier
+DEBUT
+    n <- Longueur(ch)
+    Pour i De 1 A n Div 2 Faire
+        Si ch[i] <> ch[n - i + 1] Alors
+            Retourner Faux
+        FinSi
+    FinPour
+    Retourner Vrai
+FIN
+
+ALGORITHME Test
+VARIABLE
+    mot : Chaîne
+DEBUT
+    mot <- "RADAR"
+    Si Palindrome(mot) Alors
+        ECRIRE(mot, " est un palindrome")
+    Sinon
+        ECRIRE(mot, " n'est pas un palindrome")
+    FinSi
+FIN

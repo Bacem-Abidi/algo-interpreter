@@ -307,7 +307,7 @@ Fin
 #[test]
 fn simple_function() {
     let src = r#"
-Fonction Carre(x : Entier) : Entier
+Fonction Double(x : Entier) : Entier
 Début
     Retourner x * x
 Fin
@@ -316,7 +316,7 @@ Algorithme Test
 Variables
     r : Entier
 Début
-    r <- Carre(5)
+    r <- Double(5)
     Ecrire(r)
 Fin
 "#;
@@ -468,7 +468,7 @@ Fin
 #[test]
 fn no_algorithm_errors() {
     let src = r#"
-Fonction Carre(x : Entier) : Entier
+Fonction Double(x : Entier) : Entier
 Début
     Retourner x * x
 Fin

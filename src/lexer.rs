@@ -148,6 +148,19 @@ impl Lexer {
                 None => return Err(LexError::UnterminatedString(line, col)),
                 Some('"') => break,
                 Some('\n') => return Err(LexError::UnterminatedString(line, col)),
+                Some('\\') => match self.advance() {
+                    Some('"')  => s.push('"'),
+                    Some('\'') => s.push('\''),
+                    Some('\\') => s.push('\\'),
+                    Some('n')  => s.push('\n'),
+                    Some('t')  => s.push('\t'),
+                    Some(c)    => {
+                        // Unknown escape — keep the backslash and the char
+                        s.push('\\');
+                        s.push(c);
+                    }
+                    None => return Err(LexError::UnterminatedString(line, col)),
+                },
                 Some(c) => s.push(c),
             }
         }

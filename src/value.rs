@@ -34,7 +34,7 @@ impl std::fmt::Display for Value {
     }
 }
 
-fn format_real(x: f64) -> String {
+pub(crate) fn format_real(x: f64) -> String {
     if !x.is_finite() {
         return format!("{}", x);
     }

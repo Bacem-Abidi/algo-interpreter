@@ -1,4 +1,5 @@
 pub mod ast;
+pub mod builtins;
 pub mod checker;
 pub mod error;
 pub mod interpreter;
