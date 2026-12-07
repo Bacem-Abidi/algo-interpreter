@@ -40,9 +40,7 @@ fn main() -> ExitCode {
     let tokens = match Lexer::new(&source).tokenize() {
         Ok(t) => t,
         Err(errors) => {
-            for e in errors {
-                eprintln!("erreur lexicale : {}", e);
-            }
+            atsharp::diagnostics::print_lex_errors(&source, path, &errors);
             return ExitCode::FAILURE;
         }
     };
@@ -57,24 +55,14 @@ fn main() -> ExitCode {
     let program = match Parser::new(tokens).parse() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("erreur syntaxique : {}", e);
+            atsharp::diagnostics::print_parse_error(&source, path, &e);
             return ExitCode::FAILURE;
         }
     };
 
     let errors = Checker::new().check(&program);
     if !errors.is_empty() {
-        eprintln!(
-            "✗ {} erreur{} sémantique{} détectée{}",
-            errors.len(),
-            if errors.len() > 1 { "s" } else { "" },
-            if errors.len() > 1 { "s" } else { "" },
-            if errors.len() > 1 { "s" } else { "" },
-        );
-        eprintln!();
-        for e in &errors {
-            eprintln!("  {}", e);
-        }
+        atsharp::diagnostics::print_semantic_errors(&source, path, &errors);
         return ExitCode::FAILURE;
     }
 

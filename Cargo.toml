@@ -1,6 +1,6 @@
 [package]
 name = "atsharp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.70"
 description = "AT# — Interpréteur pour l'algorithmique tunisienne (pseudo-code .algo)"
@@ -12,6 +12,9 @@ documentation = "https://github.com/Bacem-Abidi/algo-interpreter#readme"
 readme = "README.md"
 keywords = ["algorithme", "interpreter", "tunisia", "education", "at-sharp"]
 categories = ["command-line-utilities", "development-tools", "education"]
+
+[dependencies]
+ariadne = { version = "0.6", features = ["auto-color"] }
 
 [package.metadata.wix]
 upgrade-guid = "60DF5C8A-B3DE-4409-9C3C-79EB755676F9"
