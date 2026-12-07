@@ -8,7 +8,7 @@ pub enum TokenKind {
 
     // Keywords — Tunisian Algo
     Algorithme,
-    Debut, Fin, Variables,Constante,
+    Debut, Fin, Variables, Enregistrement, Constante,
     Type, Types,
     Si, Alors, Sinon, FinSi,
     Pour, De, A, Faire, FinPour,

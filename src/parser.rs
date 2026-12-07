@@ -221,6 +221,31 @@ impl Parser {
         Ok(decls)
     }
 
+    fn parse_record_def(&mut self) -> Result<RecordDef, ParseError> {
+        let start = self.current().clone();
+        self.skip_newlines();
+        let mut fields = Vec::new();
+        while matches!(self.peek(), TokenKind::Ident(_)) {
+            let (name, tok) = self.expect_ident("nom de champ")?;
+            self.expect(TokenKind::Colon, "`:`")?;
+            let ty = self.parse_var_type()?;
+            fields.push(FieldDef {
+                name,
+                ty,
+                line: tok.line,
+                column: tok.column,
+            });
+            self.skip_newlines();
+        }
+        self.expect(TokenKind::Fin, "`Fin`")?;
+        self.expect(TokenKind::Enregistrement, "`Enregistrement`")?;
+        Ok(RecordDef {
+            fields,
+            line: start.line,
+            column: start.column,
+        })
+    }
+
     fn parse_type_ref(&mut self) -> Result<TypeRef, ParseError> {
         let tok = self.current().clone();
         let ty = match &tok.kind {
@@ -255,6 +280,9 @@ impl Parser {
             self.expect(TokenKind::De, "`de`")?;
             let element = self.parse_type_ref()?;
             Ok(VarTypeRef::Array { element, bounds })
+        } else if self.eat(&TokenKind::Enregistrement) {
+            let def = self.parse_record_def()?;
+            Ok(VarTypeRef::Record(def))
         } else {
             let scalar = self.parse_type_ref()?;
             // `Chaîne[N]` — fixed-capacity string
@@ -452,16 +480,23 @@ impl Parser {
     }
 
     fn parse_assign_target(&mut self) -> Result<AssignTarget, ParseError> {
-        let (name, _) = self.expect_ident("nom de variable")?;
-        if self.eat(&TokenKind::LBracket) {
-            let mut indices = vec![self.parse_expr()?];
-            while self.eat(&TokenKind::Comma) {
-                indices.push(self.parse_expr()?);
-            }
-            self.expect(TokenKind::RBracket, "`]`")?;
-            Ok(AssignTarget::Index { name, indices })
-        } else {
-            Ok(AssignTarget::Var(name))
+        let base = self.parse_primary_base()?;
+        if self.check(&TokenKind::Dot) {
+            self.advance();
+            let (field, _) = self.expect_ident("nom de champ")?;
+            return Ok(AssignTarget::Field {
+                base: Box::new(base),
+                field,
+            });
+        }
+        match base {
+            Expr::Ident { name, .. } => Ok(AssignTarget::Var(name)),
+            Expr::Index { name, indices, .. } => Ok(AssignTarget::Index { name, indices }),
+            _ => Err(ParseError {
+                message: "cible d'affectation invalide (variable ou tableau[...] attendu)".to_string(),
+                line: 0,
+                column: 0,
+            }),
         }
     }
 
@@ -847,6 +882,29 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
+        let base = self.parse_primary_base()?;
+        self.parse_postfix(base)
+    }
+
+    fn parse_postfix(&mut self, mut expr: Expr) -> Result<Expr, ParseError> {
+        loop {
+            if self.check(&TokenKind::Dot) {
+                self.advance();
+                let (field, tok) = self.expect_ident("nom de champ")?;
+                expr = Expr::Field {
+                    base: Box::new(expr),
+                    field,
+                    line: tok.line,
+                    column: tok.column,
+                };
+            } else {
+                break;
+            }
+        }
+        Ok(expr)
+    }
+
+    fn parse_primary_base(&mut self) -> Result<Expr, ParseError> {
         let tok = self.current().clone();
         let line = tok.line;
         let column = tok.column;

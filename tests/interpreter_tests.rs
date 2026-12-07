@@ -1046,3 +1046,148 @@ FIN
     assert_eq!(code, 0, "stderr: {}", err);
     assert_eq!(out, "deux\n");
 }
+
+
+#[test]
+fn inline_record_basic() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    p : ENREGISTREMENT
+        Nom : Chaîne
+        Age : Entier
+    FIN ENREGISTREMENT
+DEBUT
+    p.Nom <- "Bacem"
+    p.Age <- 20
+    ECRIRE(p.Nom)
+    ECRIRE(p.Age)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "Bacem\n20\n");
+}
+
+#[test]
+fn named_record_via_type() {
+    let src = r#"
+ALGORITHME T
+TYPE
+    Personne = ENREGISTREMENT
+        Nom : Chaîne
+        Age : Entier
+    FIN ENREGISTREMENT
+VARIABLE
+    p : Personne
+DEBUT
+    p.Nom <- "Ali"
+    p.Age <- 22
+    ECRIRE(p.Nom, " a ", p.Age, " ans")
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "Ali a 22 ans\n");
+}
+
+#[test]
+fn array_of_records() {
+    let src = r#"
+ALGORITHME T
+TYPE
+    Etudiant = ENREGISTREMENT
+        Nom : Chaîne
+        Note : Entier
+    FIN ENREGISTREMENT
+VARIABLE
+    C : Tableau[1..3] de Etudiant
+    i : Entier
+DEBUT
+    C[1].Nom <- "A"
+    C[1].Note <- 15
+    C[2].Nom <- "B"
+    C[2].Note <- 18
+    C[3].Nom <- "C"
+    C[3].Note <- 12
+    Pour i De 1 A 3 Faire
+        ECRIRE(C[i].Nom, " : ", C[i].Note)
+    FinPour
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "A : 15\nB : 18\nC : 12\n");
+}
+
+#[test]
+fn record_default_values() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    p : ENREGISTREMENT
+        N : Entier
+        R : Réel
+        S : Chaîne
+        B : Booléen
+    FIN ENREGISTREMENT
+DEBUT
+    ECRIRE(p.N)
+    ECRIRE(p.R)
+    ECRIRE("[" , p.S, "]")
+    Si p.B Alors
+        ECRIRE("vrai")
+    Sinon
+        ECRIRE("faux")
+    FinSi
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "0\n0.0\n[]\nfaux\n");
+}
+
+#[test]
+fn record_field_in_condition() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    p : ENREGISTREMENT
+        Age : Entier
+    FIN ENREGISTREMENT
+DEBUT
+    p.Age <- 25
+    Si p.Age >= 18 Alors
+        ECRIRE("Majeur")
+    Sinon
+        ECRIRE("Mineur")
+    FinSi
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "Majeur\n");
+}
+
+#[test]
+fn record_whole_array_via_alias() {
+    let src = r#"
+ALGORITHME T
+TYPE
+    Etudiant = ENREGISTREMENT
+        Nom : Chaîne
+        Note : Entier
+    FIN ENREGISTREMENT
+    Groupe = Tableau[1..3] de Etudiant
+VARIABLE
+    G : Groupe
+DEBUT
+    G[1].Nom <- "X"
+    G[1].Note <- 10
+    ECRIRE(G[1].Nom, " ", G[1].Note)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "X 10\n");
+}

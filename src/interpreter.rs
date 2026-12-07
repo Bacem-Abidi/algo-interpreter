@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 
 use crate::ast::*;
-use crate::value::{ArrayValue, Value};
+use crate::value::{default_for_var_type,  Value};
 use crate::builtins;
 
 const MAX_CALL_DEPTH: usize = 10_000;
@@ -124,13 +124,15 @@ impl Interpreter {
         for decl in &algo.variables {
             let resolved = self.resolve_var_type_ref(&decl.ty, decl.line, decl.column)?;
             for name in &decl.names {
-                let v = match &resolved {
-                    VarType::Scalar(t) => Value::default_for(*t),
-                    VarType::Array { element, bounds } => {
-                        Value::Array(ArrayValue::new(*element, bounds.clone()))
-                    }
-                    VarType::FixedString(_) => Value::Str(String::new()),
-                };
+                // let v = match &resolved {
+                //     VarType::Scalar(t) => Value::default_for(*t),
+                //     VarType::Array { element, bounds } => {
+                //         Value::Array(ArrayValue::new(*element, bounds.clone()))
+                //     }
+                //     VarType::Record(_) => default_for_var_type(&decl.ty),
+                //     VarType::FixedString(_) => Value::Str(String::new()),
+                // };
+                let v = default_for_var_type(&resolved);
                 self.globals.insert(name.clone(), v);
                 self.globals_types.insert(name.clone(), resolved.clone());
             }
@@ -286,6 +288,16 @@ impl Interpreter {
                                     })?;
                                     self.set_var(name, v)?;
                                 }
+                                VarType::Record(_) => {
+                                    return Err(RuntimeError {
+                                        message: format!(
+                                            "`Lire` ne peut pas lire un enregistrement entier ; utilisez `Lire({}.champ)`",
+                                            name
+                                        ),
+                                        line: *line,
+                                        column: *column,
+                                    });
+                                }
                                 VarType::FixedString(n) => {
                                     let raw = self.read_line(*line, *column)?;
                                     let len = raw.chars().count();
@@ -311,9 +323,52 @@ impl Interpreter {
                                 }
                             }
                         }
-                        AssignTarget::Index { name, indices: _ } => {
-                            let elem_ty = match self.get_var(name) {
-                                Some(Value::Array(a)) => a.element,
+                        AssignTarget::Field { base, field } => {
+                            // Resolve the field's scalar type
+                            let field_ty = self.resolve_field_type(base, field, *line, *column)?;
+                            let scalar_ty = match &field_ty {
+                                VarType::Scalar(t) => *t,
+                                VarType::FixedString(_) => Type::Chaine,
+                                _ => {
+                                    return Err(RuntimeError {
+                                        message: format!(
+                                            "`Lire` ne peut pas lire un champ de type complexe (`{}`)",
+                                            field
+                                        ),
+                                        line: *line,
+                                        column: *column,
+                                    });
+                                }
+                            };
+                            let raw = self.read_line(*line, *column)?;
+                            let v = parse_input(&raw, scalar_ty).ok_or_else(|| RuntimeError {
+                                message: format!(
+                                    "impossible de lire `{}` comme `{}` depuis \"{}\"",
+                                    field,
+                                    scalar_ty.name(),
+                                    raw
+                                ),
+                                line: *line,
+                                column: *column,
+                            })?;
+                            self.assign(target, v, *line, *column)?;
+                        }
+                        AssignTarget::Index { name, .. } => {
+                            let scalar_ty = match self.get_var(name) {
+                                Some(Value::Array(a)) => match a.element.as_ref() {
+                                    VarType::Scalar(t) => *t,
+                                    VarType::FixedString(_) => Type::Chaine,
+                                    VarType::Record(_) | VarType::Array { .. } => {
+                                        return Err(RuntimeError {
+                                            message: format!(
+                                                "`{}[...]` est de type complexe ; utilisez `.champ`",
+                                                name
+                                            ),
+                                            line: *line,
+                                            column: *column,
+                                        });
+                                    }
+                                },
                                 Some(Value::Str(_)) => Type::Chaine,
                                 _ => {
                                     return Err(RuntimeError {
@@ -324,11 +379,11 @@ impl Interpreter {
                                 }
                             };
                             let raw = self.read_line(*line, *column)?;
-                            let v = parse_input(&raw, elem_ty).ok_or_else(|| RuntimeError {
+                            let v = parse_input(&raw, scalar_ty).ok_or_else(|| RuntimeError {
                                 message: format!(
                                     "impossible de lire un élément de `{}` comme `{}` depuis \"{}\"",
                                     name,
-                                    elem_ty.name(),
+                                    scalar_ty.name(),
                                     raw
                                 ),
                                 line: *line,
@@ -412,6 +467,25 @@ impl Interpreter {
                     line: *line,
                     column: *column,
                 }),
+
+            Expr::Field { base, field, line, column } => {
+                let base_val = self.eval_expr(base)?;
+                match base_val {
+                    Value::Record(rv) => rv
+                        .fields
+                        .iter()
+                        .find(|(n, _)| n == field)
+                        .map(|(_, v)| v.clone())
+                        .ok_or_else(|| RuntimeError {
+                            message: format!("champ `{}` introuvable", field),
+                            line: *line, column: *column,
+                        }),
+                    _ => Err(RuntimeError {
+                        message: "accès à un champ sur une valeur qui n'est pas un enregistrement".to_string(),
+                        line: *line, column: *column,
+                    }),
+                }
+            }
 
             Expr::Index { name, indices, line, column } => {
                 let idx_vals = self.eval_indices(indices)?;
@@ -615,10 +689,76 @@ impl Interpreter {
                         }
                         self.set_var(name, v)
                     }
+                    VarType::Record(_) => Err(RuntimeError {
+                        message: format!(
+                            "affectation d'un enregistrement entier non supportée ; affectez champ par champ"
+                        ),
+                        line,
+                        column,
+                    }),
                     VarType::Array { .. } => Err(RuntimeError {
                         message: format!("affectation de tableau entier non supportée"),
                         line,
                         column,
+                    }),
+                }
+            }
+            AssignTarget::Field { base, field } => {
+                // Evaluate base to a value we can mutate via get_var_mut
+                match base.as_ref() {
+                    Expr::Ident { name, line: vl, column: vc } => {
+                        let var = self.get_var_mut(name).ok_or_else(|| RuntimeError {
+                            message: format!("variable `{}` non déclarée", name),
+                            line: *vl, column: *vc,
+                        })?;
+                        match var {
+                            Value::Record(rv) => {
+                                let entry = rv.fields.iter_mut().find(|(n, _)| n == field)
+                                    .ok_or_else(|| RuntimeError {
+                                        message: format!("champ `{}` introuvable", field),
+                                        line, column,
+                                    })?;
+                                entry.1 = v;
+                                Ok(())
+                            }
+                            _ => Err(RuntimeError {
+                                message: format!("`{}` n'est pas un enregistrement", name),
+                                line, column,
+                            }),
+                        }
+                    }
+                    Expr::Index { name, indices, .. } => {
+                        let idx_vals = self.eval_indices(indices)?;
+                        let arr = match self.get_var_mut(name) {
+                            Some(Value::Array(a)) => a,
+                            _ => return Err(RuntimeError {
+                                message: format!("`{}` n'est pas un tableau", name),
+                                line, column,
+                            }),
+                        };
+                        let flat = arr.flat_index(&idx_vals).map_err(|msg| RuntimeError {
+                            message: format!("`{}` : {}", name, msg),
+                            line, column,
+                        })?;
+                        match &mut arr.data[flat] {
+                            Value::Record(rv) => {
+                                let entry = rv.fields.iter_mut().find(|(n, _)| n == field)
+                                    .ok_or_else(|| RuntimeError {
+                                        message: format!("champ `{}` introuvable", field),
+                                        line, column,
+                                    })?;
+                                entry.1 = v;
+                                Ok(())
+                            }
+                            _ => Err(RuntimeError {
+                                message: format!("`{}[{}]` n'est pas un enregistrement", name, idx_vals.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")),
+                                line, column,
+                            }),
+                        }
+                    }
+                    _ => Err(RuntimeError {
+                        message: "cible d'affectation invalide".to_string(),
+                        line, column,
                     }),
                 }
             }
@@ -633,13 +773,24 @@ impl Interpreter {
 
                 match var {
                     Value::Array(a) => {
-                        let elem_ty = a.element;
+                        let elem_var_ty = a.element.as_ref().clone();
+                        let scalar_ty = match &elem_var_ty {
+                            VarType::Scalar(t) => *t,
+                            VarType::FixedString(_) => Type::Chaine,
+                            VarType::Record(_) | VarType::Array { .. } => {
+                                return Err(RuntimeError {
+                                    message: "affectation à un élément de type complexe non supportée".to_string(),
+                                    line,
+                                    column,
+                                });
+                            }
+                        };
                         let flat = a.flat_index(&idx_vals).map_err(|msg| RuntimeError {
                             message: format!("`{}` : {}", name, msg),
                             line,
                             column,
                         })?;
-                        a.data[flat] = coerce_assign(v, elem_ty);
+                        a.data[flat] = coerce_assign(v, scalar_ty);
                         Ok(())
                     }
                     Value::Str(s) => {
@@ -788,13 +939,15 @@ impl Interpreter {
         for decl in &func.variables {
             let resolved = self.resolve_var_type_ref(&decl.ty, decl.line, decl.column)?;
             for vname in &decl.names {
-                let v = match &resolved {
-                    VarType::Scalar(t) => Value::default_for(*t),
-                    VarType::Array { element, bounds } => {
-                        Value::Array(ArrayValue::new(*element, bounds.clone()))
-                    }
-                    VarType::FixedString(_) => Value::Str(String::new()),
-                };
+                // let v = match &resolved {
+                //     VarType::Scalar(t) => Value::default_for(*t),
+                //     VarType::Array { element, bounds } => {
+                //         Value::Array(ArrayValue::new(*element, bounds.clone()))
+                //     }
+                //     VarType::Record(_) => default_for_var_type(&decl.ty),
+                //     VarType::FixedString(_) => Value::Str(String::new()),
+                // };
+                let v = default_for_var_type(&resolved);
                 frame.vars.insert(vname.clone(), v);
                 frame.types.insert(vname.clone(), resolved.clone());
             }
@@ -891,30 +1044,83 @@ impl Interpreter {
                     column,
                 }),
             VarTypeRef::Array { element, bounds } => {
-                let elem = match element {
-                    TypeRef::Builtin(t) => Ok(*t),
+                let elem: VarType = match element {
+                    TypeRef::Builtin(t) =>  VarType::Scalar(*t),
                     TypeRef::Named(n) => match self.type_aliases.get(n).cloned() {
-                        Some(VarType::Scalar(t)) => Ok(t),
-                        Some(VarType::Array { .. }) => Err(RuntimeError {
-                            message: format!(
-                                "type `{}` est un tableau ; les tableaux imbriqués ne sont pas supportés",
-                                n
-                            ),
-                            line,
-                            column,
-                        }),
-                        Some(VarType::FixedString(_)) => Ok(Type::Chaine),
-                        None => Err(RuntimeError {
-                            message: format!("type `{}` non déclaré", n),
-                            line,
-                            column,
-                        }),
+                        Some(vt) => vt,
+                        None => {
+                            return Err(RuntimeError {
+                                message: format!("type `{}` non déclaré", n),
+                                line,
+                                column,
+                            });
+                        }
                     },
-                }?;
+                };
                 Ok(VarType::Array {
-                    element: elem,
+                    element: Box::new(elem),
                     bounds: bounds.clone(),
                 })
+            }
+            VarTypeRef::Record(def) => {
+                let mut fields: Vec<(String, VarType)> = Vec::new();
+                for field in &def.fields {
+                    match &field.ty {
+                        VarTypeRef::Array { .. } => {
+                            return Err(RuntimeError {
+                                message: format!("le champ `{}` ne peut pas être un tableau", field.name),
+                                line: field.line,
+                                column: field.column,
+                            });
+                        }
+                        VarTypeRef::Record(_) => {
+                            return Err(RuntimeError {
+                                message: format!(
+                                    "les enregistrements imbriqués ne sont pas supportés (champ `{}`)",
+                                    field.name
+                                ),
+                                line: field.line,
+                                column: field.column,
+                            });
+                        }
+                        VarTypeRef::FixedString(n) => {
+                            fields.push((field.name.clone(), VarType::FixedString(*n)));
+                        }
+                        VarTypeRef::Scalar(TypeRef::Builtin(t)) => {
+                            fields.push((field.name.clone(), VarType::Scalar(*t)));
+                        }
+                        VarTypeRef::Scalar(TypeRef::Named(n)) => {
+                            match self.type_aliases.get(n).cloned() {
+                                Some(VarType::Record(_)) => {
+                                    return Err(RuntimeError {
+                                        message: format!(
+                                            "le champ `{}` ne peut pas être un enregistrement",
+                                            field.name
+                                        ),
+                                        line: field.line, column: field.column,
+                                    });
+                                }
+                                Some(VarType::Array { .. }) => {
+                                    return Err(RuntimeError {
+                                        message: format!(
+                                            "le champ `{}` ne peut pas être un tableau (via alias `{}`)",
+                                            field.name, n
+                                        ),
+                                        line: field.line, column: field.column,
+                                    });
+                                }
+                                Some(vt) => fields.push((field.name.clone(), vt)),
+                                None => {
+                                    return Err(RuntimeError {
+                                        message: format!("type `{}` non déclaré", n),
+                                        line: field.line, column: field.column,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(VarType::Record(RecordType { fields }))
             }
         }
     }
@@ -960,6 +1166,11 @@ impl Interpreter {
                     line,
                     column,
                 }),
+                Some(VarType::Record(_)) => Err(RuntimeError {
+                    message: "le type d'une constante ne peut pas être un enregistrement".to_string(),
+                    line,
+                    column,
+                }),
                 Some(VarType::FixedString(_)) => Ok(Type::Chaine),
                 None => Err(RuntimeError {
                     message: format!("type `{}` non déclaré", n),
@@ -971,15 +1182,51 @@ impl Interpreter {
     }
 
 
+    fn resolve_field_type(
+        &mut self,
+        base: &Expr,
+        field: &str,
+        line: usize,
+        column: usize,
+    ) -> Result<VarType, RuntimeError> {
+        let base_val = self.eval_expr(base)?;
+        match base_val {
+            Value::Record(rv) => {
+                let val = rv
+                    .fields
+                    .iter()
+                    .find(|(n, _)| n == field)
+                    .map(|(_, v)| v.clone())
+                    .ok_or_else(|| RuntimeError {
+                        message: format!("champ `{}` introuvable", field),
+                        line,
+                        column,
+                    })?;
+                Ok(match val {
+                    Value::Int(_) => VarType::Scalar(Type::Entier),
+                    Value::Real(_) => VarType::Scalar(Type::Reel),
+                    Value::Str(_) => VarType::Scalar(Type::Chaine),
+                    Value::Bool(_) => VarType::Scalar(Type::Booleen),
+                    _ => VarType::Record(RecordType { fields: Vec::new() }),
+                })
+            }
+            _ => Err(RuntimeError {
+                message: "accès à un champ sur une valeur non-enregistrement".to_string(),
+                line,
+                column,
+            }),
+        }
+    }
 
     pub fn declare_var(&mut self, name: &str, ty: VarType) {
-        let v = match &ty {
-            VarType::Scalar(t) => Value::default_for(*t),
-            VarType::Array { element, bounds } => {
-                Value::Array(ArrayValue::new(*element, bounds.clone()))
-            }
-            VarType::FixedString(_) => Value::Str(String::new()),
-        };
+        // let v = match &ty {
+        //     VarType::Scalar(t) => Value::default_for(*t),
+        //     VarType::Array { element, bounds } => {
+        //         Value::Array(ArrayValue::new(*element, bounds.clone()))
+        //     }
+        //     VarType::FixedString(_) => Value::Str(String::new()),
+        // };
+        let v = default_for_var_type(&ty);
         self.globals.insert(name.to_string(), v);
         self.globals_types.insert(name.to_string(), ty);
     }
@@ -1090,6 +1337,7 @@ fn coerce_assign(v: Value, ty: Type) -> Value {
         (v, _) => v,
     }
 }
+
 
 fn parse_input(s: &str, ty: Type) -> Option<Value> {
     let s = s.trim();

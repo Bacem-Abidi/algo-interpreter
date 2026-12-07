@@ -135,6 +135,14 @@ impl Checker {
                         None
                     }
                     Some(VarType::FixedString(_)) => Some(Type::Chaine),
+                    Some(VarType::Record(_)) => {
+                        self.error(
+                            format!("le type de retour `{}` ne peut pas être un enregistrement", n),
+                            f.line,
+                            f.column,
+                        );
+                        None
+                    }
                     None => {
                         self.error(format!("type `{}` non déclaré", n), f.line, f.column);
                         None
@@ -372,6 +380,16 @@ impl Checker {
                                 *line,
                                 *column,
                             ),
+                            Some(VarType::Record(_)) => {
+                                self.error(
+                                    format!(
+                                        "l'enregistrement `{}` ne peut pas être utilisé comme valeur scalaire ; accédez à un champ avec `{}.…`",
+                                        name, name
+                                    ),
+                                    *line,
+                                    *column,
+                                );
+                            }
                             Some(VarType::FixedString(n)) => {
                                 // Type check as Chaîne
                                 if let Some(vty) = value_ty {
@@ -416,6 +434,43 @@ impl Checker {
                                     }
                                 }
                             }
+                        }
+                    }
+                    AssignTarget::Field { base, field } => {
+                        // Base must be Ident or Index; resolve to a VarType::Record
+                        let base_ty = match self.resolve_expr_var_type(base) {
+                            Some(vt) => vt,
+                            None => return,
+                        };
+                        match base_ty {
+                            VarType::Record(rt) => match rt.fields.iter().find(|(n, _)| n == field) {
+                                Some((_, field_ty)) => {
+                                    if let Some(vty) = value_ty {
+                                        let ok = match field_ty {
+                                            VarType::Scalar(ft) => is_assignable(vty, *ft),
+                                            VarType::FixedString(_) => is_assignable(vty, Type::Chaine),
+                                            _ => false,
+                                        };
+                                        if !ok {
+                                            self.error(
+                                                format!(
+                                                    "impossible d'affecter une valeur de type `{}` au champ `{}`",
+                                                    vty.name(), field
+                                                ),
+                                                *line, *column,
+                                            );
+                                        }
+                                    }
+                                }
+                                None => self.error(
+                                    format!("champ `{}` introuvable dans l'enregistrement", field),
+                                    *line, *column,
+                                ),
+                            },
+                            _ => self.error(
+                                format!("accès au champ `{}` sur une valeur non-enregistrement", field),
+                                *line, *column,
+                            ),
                         }
                     }
                     AssignTarget::Index { name, indices } => {
@@ -574,6 +629,14 @@ impl Checker {
                         *line,
                         *column,
                     ),
+                    Some(VarType::Record(_)) => self.error(
+                        format!(
+                            "la variable de boucle `{}` ne peut pas être un enregistrement",
+                            var
+                        ),
+                        *line,
+                        *column,
+                    ),
                     Some(VarType::FixedString(_)) => self.error(
                         format!(
                             "la variable de boucle `{}` doit être de type `Entier`, trouvée `Chaîne`",
@@ -652,10 +715,36 @@ impl Checker {
                                 ),
                                 Some(VarType::FixedString(_)) => {}
                                 Some(VarType::Scalar(_)) => {}
+                                Some(VarType::Record(_)) => self.error(
+                                    format!(
+                                        "`Lire` ne peut pas lire un enregistrement entier ; utilisez `Lire({}.champ)`",
+                                        name
+                                    ),
+                                    *line,
+                                    *column,
+                                ),
                             }
                         }
                         AssignTarget::Index { name, indices } => {
                             self.check_index_target(name, indices, *line, *column);
+                        }
+                        AssignTarget::Field { base, field } => {
+                            if let Some(vt) = self.resolve_expr_var_type(base) {
+                                match vt {
+                                    VarType::Record(rt) => {
+                                        if rt.fields.iter().all(|(n, _)| n != field) {
+                                            self.error(
+                                                format!("champ `{}` introuvable", field),
+                                                *line, *column,
+                                            );
+                                        }
+                                    }
+                                    _ => self.error(
+                                        format!("accès au champ `{}` sur une valeur non-enregistrement", field),
+                                        *line, *column,
+                                    ),
+                                }
+                            }
                         }
                     }
                 }
@@ -803,11 +892,52 @@ impl Checker {
                     );
                     None
                 }
+                Some(VarType::Record(_)) => {
+                    self.error(
+                        format!(
+                            "l'enregistrement `{}` ne peut pas être utilisé comme valeur scalaire ; accédez à un champ avec `{}.…`",
+                            name, name
+                        ),
+                        *line,
+                        *column,
+                    );
+                    None
+                }
                 None => {
                     self.error(format!("variable `{}` non déclarée", name), *line, *column);
                     None
                 }
             },
+            Expr::Field { base, field, line, column } => {
+                let base_ty = self.resolve_expr_var_type(base)?;
+                match base_ty {
+                    VarType::Record(rt) => match rt.fields.iter().find(|(n, _)| n == field) {
+                        Some((_, VarType::Scalar(t))) => Some(*t),
+                        Some((_, VarType::FixedString(_))) => Some(Type::Chaine),
+                        Some((_, _)) => {
+                            self.error(
+                                format!("le champ `{}` est de type complexe ; accès scalaire impossible", field),
+                                *line, *column,
+                            );
+                            None
+                        }
+                        None => {
+                            self.error(
+                                format!("champ `{}` introuvable dans l'enregistrement", field),
+                                *line, *column,
+                            );
+                            None
+                        }
+                    },
+                    _ => {
+                        self.error(
+                            format!("accès au champ `{}` sur une valeur qui n'est pas un enregistrement", field),
+                            *line, *column,
+                        );
+                        None
+                    }
+                }
+            }
 
             Expr::Index {
                 name,
@@ -1060,6 +1190,34 @@ impl Checker {
         line: usize,
         column: usize,
     ) -> Option<Type> {
+        match self.check_index_target_full(name, indices, line, column)? {
+            VarType::Scalar(t) => Some(t),
+            VarType::FixedString(_) => Some(Type::Chaine),
+            VarType::Array { .. } => {
+                self.error(
+                    "accès à un tableau imbriqué non supporté en contexte scalaire".to_string(),
+                    line, column,
+                );
+                None
+            }
+            VarType::Record(_) => {
+                self.error(
+                    "accès à un enregistrement en contexte scalaire (utilisez `[...].champ`)".to_string(),
+                    line, column,
+                );
+                None
+            }
+        }
+    }
+
+
+    fn check_index_target_full(
+        &mut self,
+        name: &str,
+        indices: &[Expr],
+        line: usize,
+        column: usize,
+    ) -> Option<VarType> {
         let var_ty = match self.lookup(name) {
             Some(v) => v,
             None => {
@@ -1067,8 +1225,9 @@ impl Checker {
                 return None;
             }
         };
-        // Special case: strings are indexable (returns a 1-character Chaîne)
-        if let VarType::Scalar(Type::Chaine) | VarType::FixedString(_) = var_ty {
+
+        // String special case
+        if let VarType::Scalar(Type::Chaine) | VarType::FixedString(_) = &var_ty {
             if indices.len() != 1 {
                 self.error(
                     format!(
@@ -1076,40 +1235,39 @@ impl Checker {
                         indices.len(),
                         if indices.len() > 1 { "s" } else { "" },
                     ),
-                    line,
-                    column,
+                    line, column,
                 );
             }
             for idx in indices {
                 if let Some(t) = self.check_expr(idx) {
                     if t != Type::Entier {
                         self.error(
-                            format!(
-                                "un indice de chaîne doit être de type `Entier`, trouvé `{}`",
-                                t.name()
-                            ),
-                            line,
-                            column,
+                            format!("un indice de chaîne doit être de type `Entier`, trouvé `{}`", t.name()),
+                            line, column,
                         );
                     }
                 }
             }
-            return Some(Type::Chaine);
+            return Some(VarType::Scalar(Type::Chaine));
         }
+
         let (element, bounds) = match var_ty {
+            VarType::Array { element, bounds } => (element, bounds),
             VarType::Scalar(_) => {
                 self.error(
-                    format!(
-                        "`{}` est une variable scalaire et ne peut pas être indexée",
-                        name
-                    ),
-                    line,
-                    column,
+                    format!("`{}` est une variable scalaire et ne peut pas être indexée", name),
+                    line, column,
                 );
                 return None;
             }
-            VarType::Array { element, bounds } => (element, bounds),
-            VarType::FixedString(_) => unreachable!("handled by the string special case above"),
+            VarType::Record(_) => {
+                self.error(
+                    format!("`{}` est un enregistrement et ne peut pas être indexé", name),
+                    line, column,
+                );
+                return None;
+            }
+            VarType::FixedString(_) => unreachable!("handled above"),
         };
 
         if indices.len() != bounds.len() {
@@ -1122,8 +1280,7 @@ impl Checker {
                     indices.len(),
                     if indices.len() > 1 { "s" } else { "" },
                 ),
-                line,
-                column,
+                line, column,
             );
         }
 
@@ -1131,18 +1288,14 @@ impl Checker {
             if let Some(t) = self.check_expr(idx) {
                 if t != Type::Entier {
                     self.error(
-                        format!(
-                            "un indice de tableau doit être de type `Entier`, trouvé `{}`",
-                            t.name()
-                        ),
-                        line,
-                        column,
+                        format!("un indice de tableau doit être de type `Entier`, trouvé `{}`", t.name()),
+                        line, column,
                     );
                 }
             }
         }
 
-        Some(element)
+        Some((*element).clone())
     }
 
 
@@ -1172,9 +1325,24 @@ impl Checker {
         }
 
         for (i, (arg, (_, param_ty))) in args.iter().zip(&sig.params).enumerate() {
+            
             match (param_ty, arg) {
+                (VarType::Record(_), _) => self.error(
+                    format!(
+                        "argument {} : le passage d'enregistrements en paramètre n'est pas encore supporté",
+                        i + 1
+                    ),
+                    line,
+                    column,
+                ),
                 (VarType::Array { element, bounds }, Expr::Ident { name: vname, line: vl, column: vc }) => {
                     match self.lookup(vname) {
+                        Some(VarType::Record(_)) => self.error(
+                            format!("argument {} : un tableau est attendu, `{}` est un enregistrement", i + 1, vname),
+                            *vl,
+                            *vc,
+                        ),
+                        
                         Some(VarType::Array { element: e2, bounds: b2 }) => {
                             if *element != e2 || bounds != &b2 {
                                 self.error(
@@ -1276,29 +1444,30 @@ impl Checker {
                 }
             },
             VarTypeRef::Array { element, bounds } => {
-                let elem = match element {
-                    TypeRef::Builtin(t) => Some(*t),
+                let elem: VarType = match element {
+                    TypeRef::Builtin(t) => VarType::Scalar(*t),
                     TypeRef::Named(n) => match self.type_aliases.get(n).cloned() {
-                        Some(VarType::Scalar(t)) => Some(t),
                         Some(VarType::Array { .. }) => {
                             self.error(
                                 format!(
-                                    "type `{}` est un tableau ; les tableaux imbriqués ne sont pas supportés",
+                                    "les tableaux imbriqués ne sont pas supportés (`{}` est déjà un tableau)",
                                     n
                                 ),
-                                line,
-                                column,
+                                line, column,
                             );
-                            None
+                            return None;
                         }
-                        Some(VarType::FixedString(_)) => Some(Type::Chaine),
+                        Some(VarType::Record(_)) => {
+                            // Arrays of records are the whole point of Chapitre 8 — allow
+                            self.type_aliases.get(n).cloned().unwrap()
+                        }
+                        Some(vt) => vt,
                         None => {
                             self.error(format!("type `{}` non déclaré", n), line, column);
-                            None
+                            return None;
                         }
                     },
                 };
-                let elem = elem?;
 
                 let mut total: i128 = 1;
                 for (lo, hi) in bounds {
@@ -1308,8 +1477,7 @@ impl Checker {
                                 "bornes invalides dans le tableau : {} .. {} (borne inférieure > borne supérieure)",
                                 lo, hi
                             ),
-                            line,
-                            column,
+                            line, column,
                         );
                         return None;
                     }
@@ -1318,15 +1486,63 @@ impl Checker {
                 if total > 10_000_000 {
                     self.error(
                         format!("tableau trop grand : {} éléments (limite 10 000 000)", total),
-                        line,
-                        column,
+                        line, column,
                     );
                     return None;
                 }
-                Some(VarType::Array {
-                    element: elem,
-                    bounds: bounds.clone(),
-                })
+                Some(VarType::Array { element: Box::new(elem), bounds: bounds.clone() })
+            }
+            VarTypeRef::Record(def) => {
+                let mut fields: Vec<(String, VarType)> = Vec::new();
+                for field in &def.fields {
+                    // Reject arrays and nested records as fields
+                    match &field.ty {
+                        VarTypeRef::Array { .. } => {
+                            self.error(
+                                format!("le champ `{}` ne peut pas être un tableau", field.name),
+                                field.line, field.column,
+                            );
+                            continue;
+                        }
+                        VarTypeRef::Record(_) => {
+                            self.error(
+                                format!("les enregistrements imbriqués ne sont pas supportés (champ `{}`)", field.name),
+                                field.line, field.column,
+                            );
+                            continue;
+                        }
+                        VarTypeRef::FixedString(n) => {
+                            fields.push((field.name.clone(), VarType::FixedString(*n)));
+                        }
+                        VarTypeRef::Scalar(TypeRef::Builtin(t)) => {
+                            fields.push((field.name.clone(), VarType::Scalar(*t)));
+                        }
+                        VarTypeRef::Scalar(TypeRef::Named(n)) => {
+                            match self.type_aliases.get(n).cloned() {
+                                Some(VarType::Record(_)) => {
+                                    self.error(
+                                        format!(
+                                            "le champ `{}` ne peut pas être un enregistrement (enregistrements imbriqués non supportés)",
+                                            field.name
+                                        ),
+                                        field.line, field.column,
+                                    );
+                                }
+                                Some(VarType::Array { .. }) => {
+                                    self.error(
+                                        format!("le champ `{}` ne peut pas être un tableau (via alias `{}`)", field.name, n),
+                                        field.line, field.column,
+                                    );
+                                }
+                                Some(vt) => fields.push((field.name.clone(), vt)),
+                                None => {
+                                    self.error(format!("type `{}` non déclaré", n), field.line, field.column);
+                                }
+                            }
+                        }
+                    }
+                }
+                Some(VarType::Record(RecordType { fields }))
             }
         }
     }
@@ -1347,6 +1563,14 @@ impl Checker {
                         None
                     }
                     Some(VarType::FixedString(_)) => Some(Type::Chaine),
+                    Some(VarType::Record(_)) => {
+                        self.error(
+                            "le type d'une constante ne peut pas être un enregistrement".to_string(),
+                            c.line,
+                            c.column,
+                        );
+                        None
+                    }
                     None => {
                         self.error(format!("type `{}` non déclaré", n), c.line, c.column);
                         None
@@ -1405,6 +1629,14 @@ impl Checker {
                         None
                     }
                     Some(VarType::FixedString(_)) => Some(Type::Chaine),
+                    Some(VarType::Record(_)) => {
+                        self.error(
+                            "le type d'une constante ne peut pas être un enregistrement".to_string(),
+                            c.line,
+                            c.column,
+                        );
+                        None
+                    }
                     None => {
                         self.error(format!("type `{}` non déclaré", n), c.line, c.column);
                         None
@@ -1526,6 +1758,48 @@ impl Checker {
                 });
                 Some(if all_int { Type::Entier } else { Type::Reel })
             }
+        }
+    }
+
+
+    /// Returns the *full* type (including Record) of an expression.
+    /// Used by field access, which needs to see record types that `check_expr`
+    /// unwraps to scalars.
+    fn resolve_expr_var_type(&mut self, expr: &Expr) -> Option<VarType> {
+        match expr {
+            Expr::Ident { name, line, column } => match self.lookup(name) {
+                Some(vt) => Some(vt),
+                None => {
+                    self.error(format!("variable `{}` non déclarée", name), *line, *column);
+                    None
+                }
+            },
+            Expr::Index { name, indices, line, column } => {
+                self.check_index_target_full(name, indices, *line, *column)
+            }
+            Expr::Field { base, field, line, column } => {
+                let base_ty = self.resolve_expr_var_type(base)?;
+                match base_ty {
+                    VarType::Record(rt) => match rt.fields.iter().find(|(n, _)| n == field) {
+                        Some((_, t)) => Some(t.clone()),
+                        None => {
+                            self.error(
+                                format!("champ `{}` introuvable", field),
+                                *line, *column,
+                            );
+                            None
+                        }
+                    },
+                    _ => {
+                        self.error(
+                            format!("accès au champ `{}` sur une valeur non-enregistrement", field),
+                            *line, *column,
+                        );
+                        None
+                    }
+                }
+            }
+            _ => self.check_expr(expr).map(VarType::Scalar),
         }
     }
 

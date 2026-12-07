@@ -31,6 +31,7 @@ Bonjour Bacem
   - [Constantes](#constantes)
   - [Types définis](#types-définis)
   - [Variables](#variables)
+  - [Enregistrements](#enregistrements)
   - [Instructions](#instructions)
   - [Opérateurs](#opérateurs)
   - [Structures de contrôle](#structures-de-contrôle)
@@ -63,6 +64,7 @@ traduction. Quelques exemples :
 | `'A'` ou `"A"`                          | ✅ apostrophes et guillemets            |
 | `// …` ou `/* … */` ou `{ … }`          | ✅ trois styles de commentaires         |
 | `FIN NomAlgorithme`                     | ✅ le nom après `FIN` est optionnel     |
+| `Sous_Chaîne` ou `SousChaine`           | ✅ identifiants prédéfinis normalisés   |
 
 ---
 
@@ -71,13 +73,13 @@ traduction. Quelques exemples :
 ### Linux et macOS — une ligne (recommandé aujourd'hui)
 
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/YOUR-USERNAME/atsharp/releases/latest/download/atsharp-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Bacem-Abidi/algo-interpreter/releases/latest/download/atsharp-installer.sh | sh
 ```
 
 ### Windows — PowerShell
 
 ```powershell
-powershell -c "irm https://github.com/YOUR-USERNAME/atsharp/releases/latest/download/atsharp-installer.ps1 | iex"
+powershell -c "irm https://github.com/Bacem-Abidi/algo-interpreter/releases/latest/download/atsharp-installer.ps1 | iex"
 ```
 
 ### Depuis les sources
@@ -110,14 +112,18 @@ cargo run --release -- chemin/vers/fichier.algo
 
 ```
 atsharp <fichier.algo> [options]
+atsharp                     # lance le REPL interactif
 ```
 
-| Option     | Effet                                        |
-| ---------- | -------------------------------------------- |
-| _(aucune)_ | Analyse + vérification + exécution           |
-| `--lex`    | Affiche les tokens (debug du lexer)          |
-| `--ast`    | Affiche l'arbre syntaxique (debug du parser) |
-| `--check`  | Vérifie seulement, sans exécuter             |
+| Option            | Effet                                        |
+| ----------------- | -------------------------------------------- |
+| _(aucune)_        | Lance le REPL interactif                     |
+| `<fichier.algo>`  | Analyse + vérification + exécution           |
+| `--lex`           | Affiche les tokens (debug du lexer)          |
+| `--ast`           | Affiche l'arbre syntaxique (debug du parser) |
+| `--check`         | Vérifie seulement, sans exécuter             |
+| `-h`, `--help`    | Affiche l'aide                               |
+| `-V`, `--version` | Affiche la version                           |
 
 Exemples :
 
@@ -130,6 +136,9 @@ atsharp --check mon_exercice.algo
 
 # Redirection d'entrée (utile pour les tests)
 printf "2.5\n" | atsharp examples/circonference.algo
+
+# REPL interactif
+atsharp
 ```
 
 ### Codes de sortie
@@ -139,7 +148,7 @@ printf "2.5\n" | atsharp examples/circonference.algo
 | `0`  | Succès                                                 |
 | `1`  | Erreur lexicale, syntaxique, sémantique ou d'exécution |
 
-Les erreurs sont imprimées avec **ariadne** pour plus details:
+Les erreurs sont rendues via **ariadne** pour un diagnostic rustc-style :
 
 ```
 ✗ 1 erreur sémantique détectée
@@ -195,8 +204,6 @@ TYPE
     /* types définis */
 VARIABLE
     /* variables */
-FONCTION / PROCÉDURE
-    /* sous-programmes (uniquement au niveau racine) */
 DÉBUT
     /* corps */
 FIN nom   /* le nom final est optionnel */
@@ -222,17 +229,20 @@ rejetée par le vérificateur avec un message explicite.
 
 ### Types définis
 
-Section optionnelle pour nommer des types, notamment les tableaux.
+Section optionnelle pour nommer des types : alias scalaires, tableaux, chaînes
+à taille fixe, et enregistrements.
 
 ```algo
 TYPE
     Tab = Tableau[1..20] de Entier
     Nom = Chaîne
+    CIN = Chaîne[8]
     Matrice = Tableau[1..3, 1..3] de Réel
 
 VARIABLE
     t : Tab
     eleve : Nom
+    cin : CIN
     m : Matrice
 ```
 
@@ -241,7 +251,7 @@ Règles :
 - Les alias sont **visibles dans tout le fichier** (portée fichier)
 - L'alias doit être déclaré **avant** son utilisation
 - Alias vers alias autorisé : `Alias = Tab` fonctionne si `Tab` est défini avant
-- Tableaux imbriqués (`Tableau[…] de Tableau[…]`) **refusés** — utilisez `Tableau[1..n, 1..m]`
+- Tableaux imbriqués (`Tableau[…] de Tableau[…]`) **refusés**
 
 ### Variables
 
@@ -251,20 +261,101 @@ VARIABLE
     moyenne : Réel
     nom : Chaîne
     trouve : Booléen
+    cin : Chaîne[8]                       /* chaîne à taille fixe */
     notes : Tableau[1..20] de Entier
+    p : ENREGISTREMENT                    /* enregistrement inline */
+        Nom : Chaîne
+        Age : Entier
+    FIN ENREGISTREMENT
 ```
 
 Types de base :
 
-| Type      | Exemple                | Notes                |
-| --------- | ---------------------- | -------------------- |
-| `Entier`  | `42`, `-7`             | entier signé 64 bits |
-| `Réel`    | `3.14`, `3,14`, `-0.5` | flottant 64 bits     |
-| `Chaîne`  | `"Bonjour"`, `'A'`     | UTF-8                |
-| `Booléen` | `Vrai`, `Faux`         | —                    |
+| Type        | Exemple                | Notes                          |
+| ----------- | ---------------------- | ------------------------------ |
+| `Entier`    | `42`, `-7`             | entier signé 64 bits           |
+| `Réel`      | `3.14`, `3,14`, `-0.5` | flottant 64 bits               |
+| `Chaîne`    | `"Bonjour"`, `'A'`     | UTF-8, longueur dynamique      |
+| `Chaîne[N]` | `Chaîne[8]`            | taille fixe, capacité vérifiée |
+| `Booléen`   | `Vrai`, `Faux`         | —                              |
 
 Les variables sont **initialisées à zéro** à la déclaration :
 `0`, `0.0`, `""`, `Faux`, tableau rempli de la valeur par défaut.
+
+### Enregistrements
+
+Un enregistrement regroupe des champs hétérogènes sous une même variable.
+
+**Déclaration inline :**
+
+```algo
+VARIABLE
+    p : ENREGISTREMENT
+        Nom : Chaîne
+        Age : Entier
+    FIN ENREGISTREMENT
+```
+
+**Via un alias (recommandé) :**
+
+```algo
+TYPE
+    Personne = ENREGISTREMENT
+        CIN : Chaîne[8]
+        Nom : Chaîne
+        Age : Entier
+    FIN ENREGISTREMENT
+VARIABLE
+    p1, p2 : Personne
+```
+
+**Accès aux champs — `variable.champ` :**
+
+```algo
+p1.CIN <- "12345678"
+p1.Nom <- "Bacem"
+p1.Age <- 20
+
+Ecrire(p1.Nom, " a ", p1.Age, " ans")
+Lire(p1.Age)
+Si p1.Age >= 18 Alors
+    Ecrire("Majeur")
+FinSi
+```
+
+**Tableaux d'enregistrements — `tab[i].champ` :**
+
+```algo
+TYPE
+    Etudiant = ENREGISTREMENT
+        Nom : Chaîne
+        Note : Réel
+    FIN ENREGISTREMENT
+    Classe = Tableau[1..30] de Etudiant
+VARIABLE
+    C : Classe
+    i, n : Entier
+DEBUT
+    Pour i De 1 A n Faire
+        Lire(C[i].Nom)
+        Lire(C[i].Note)
+    FinPour
+    Pour i De 1 A n Faire
+        Si C[i].Note >= 10 Alors
+            Ecrire(C[i].Nom)
+        FinSi
+    FinPour
+FIN
+```
+
+Règles :
+
+- Champs **scalaires uniquement** : `Entier`, `Réel`, `Chaîne`, `Chaîne[N]`, `Booléen` (ou alias)
+- **Pas de champ tableau**, **pas d'enregistrement imbriqué** — refusés au check
+- Un enregistrement entier ne peut pas être lu/écrit directement : `Ecrire(p)` → erreur.
+  Accéder à un champ (`Ecrire(p.Nom)`).
+- Un enregistrement passé à une fonction est **copié** (passage par valeur)
+- Champs initialisés à leur valeur par défaut à la déclaration
 
 ### Instructions
 
@@ -276,6 +367,8 @@ x ← 5              /* même chose */
 nom <- "Bacem"
 notes[3] <- 15
 ch[1] <- 'A'
+p.Age <- 20            /* champ d'enregistrement */
+C[i].Note <- 15.5      /* champ de tableau d'enregistrements */
 ```
 
 **Lecture / écriture :**
@@ -287,6 +380,8 @@ Lire(x)
 Lire(nom)
 Lire(notes[i])
 Lire(ch[i])
+Lire(p.Nom)
+Lire(C[i].Note)
 ```
 
 `Ecrire` concatène ses arguments **sans séparateur**, puis ajoute un saut de ligne.
@@ -323,6 +418,22 @@ Sinon
 FinSi
 ```
 
+**Sinon Si (chaînage) :**
+
+```algo
+Si note >= 16 Alors
+    Ecrire("Excellent")
+Sinon Si note >= 14 Alors
+    Ecrire("Très bien")
+Sinon Si note >= 12 Alors
+    Ecrire("Bien")
+Sinon
+    Ecrire("Passable")
+FinSi
+```
+
+Un seul `FinSi` ferme la chaîne entière.
+
 **TantQue :**
 
 ```algo
@@ -355,6 +466,24 @@ Jusqu'à reponse = "n"
 Le corps s'exécute **au moins une fois**, puis la condition de sortie est vérifiée
 après chaque itération.
 
+**Selon … Cas … FinSelon (switch) :**
+
+```algo
+Selon choix Faire
+    Cas 1 :
+        Ecrire("un")
+    Cas 2, 3 :
+        Ecrire("deux ou trois")
+    Sinon
+        Ecrire("autre")
+FinSelon
+```
+
+- Valeurs littérales uniquement (entier, réel, chaîne, booléen)
+- Plusieurs valeurs par `Cas` séparées par virgules
+- `Sinon` optionnel
+- Duplicatas détectés à la compilation
+
 ### Tableaux
 
 Syntaxe de déclaration :
@@ -364,6 +493,7 @@ VARIABLE
     t     : Tableau[1..10] de Entier
     m     : Tableau[1..3, 1..3] de Réel
     zero  : Tableau[0..9] de Entier      /* bornes personnalisées */
+    C     : Tableau[1..30] de Personne   /* tableau d'enregistrements */
 ```
 
 - Les **bornes doivent être des littéraux entiers** (`1..10`, pas `1..n`).
@@ -377,6 +507,7 @@ Accès et affectation :
 t[1] <- 42
 Ecrire(t[1])
 Ecrire(m[i, j])
+C[i].Nom <- "Bacem"
 ```
 
 Règles :
@@ -404,15 +535,43 @@ DEBUT
 FIN
 ```
 
-Règles :
+**Chaînes à taille fixe — `Chaîne[N]` :**
 
-- Indices **commencent à 1** (comme dans le PDF officiel)
-- `ch[i]` renvoie une chaîne de **longueur 1**
-- `ch[i] <- 'A'` exige une chaîne de longueur exactement 1
-- Bornes vérifiées à l'exécution (`ch[10]` sur `"abc"` → erreur claire)
+```algo
+VARIABLE
+    CIN : Chaîne[8]
+    Nom : Chaîne
+```
 
-Les fonctions `Longueur`, `Trouve`, `Concaténer`, `Sous_Chaîne` sont en cours
-d'implémentation (Phase 9, voir [roadmap](#état-du-projet)).
+La capacité est vérifiée à la compilation (pour les littéraux) et à l'exécution
+(pour les affectations dynamiques et `Lire`).
+
+**Fonctions et procédures prédéfinies :**
+
+| Nom                               | Type          | Description                                 |
+| --------------------------------- | ------------- | ------------------------------------------- |
+| `Longueur(ch)`                    | Fonction      | Nombre de caractères                        |
+| `Trouve(ch1, ch2)`                | Fonction      | Position de `ch2` dans `ch1` (0 si absente) |
+| `Majuscule(ch)` / `Minuscule(ch)` | Fonction      | Conversion de casse                         |
+| `Valeur(ch)`                      | Fonction      | Chaîne → Entier                             |
+| `ConvCh(n)`                       | Fonction      | Nombre → Chaîne                             |
+| `Concaténer(ch1, ch2)`            | **Procédure** | Ajoute `ch2` à `ch1` (modifie `ch1`)        |
+| `Sous_Chaîne(ch1, ch2, pos, [N])` | **Procédure** | Extrait de `ch1` vers `ch2`                 |
+
+Les noms sont insensibles à la casse et aux accents/underscores :
+`LONGUEUR` = `Longueur` = `longueur`, `Sous_Chaîne` = `SousChaine`.
+
+**Fonctions numériques prédéfinies :**
+
+| Nom                   | Description                       |
+| --------------------- | --------------------------------- |
+| `Abs(x)`              | Valeur absolue                    |
+| `Racine(x)`           | Racine carrée                     |
+| `Carré(x)`            | x² (dépréciée — utilisez `x * x`) |
+| `Arrondi(x)`          | Arrondi à l'entier                |
+| `Ent(x)` / `Tronc(x)` | Partie entière                    |
+| `Puissance(x, y)`     | xʸ                                |
+| `Aléatoire(n)`        | Entier dans `[1, n]`              |
 
 ### Fonctions et procédures
 
@@ -445,7 +604,7 @@ Règles sémantiques :
 
 | Règle                                | Comportement                                                                            |
 | ------------------------------------ | --------------------------------------------------------------------------------------- |
-| **Passage par valeur**               | Scalaires et tableaux copiés à l'appel                                                  |
+| **Passage par valeur**               | Scalaires, tableaux et enregistrements copiés à l'appel                                 |
 | **Variables globales**               | Visibles dans le corps des fonctions                                                    |
 | **Paramètres masquent les globales** | `Fonction F(x : Entier)` avec global `x` — `x` est le paramètre                         |
 | **Variables locales**                | Déclarées après `Variables`, portée limitée à la fonction                               |
@@ -514,6 +673,33 @@ instruction, etc.
 
 ---
 
+## REPL interactif
+
+Lancé avec `atsharp` sans argument, il permet d'essayer des extraits sans créer de
+fichier `.algo` :
+
+```
+$ atsharp
+AT# v0.2.0 — Interpréteur d'algorithmique tunisienne
+Tapez :help pour l'aide, :quit pour quitter.
+
+at#> x : Entier
+x : Entier
+at#> x <- 42
+at#> Longueur("Bonjour")
+7
+at#> :vars
+  x : Entier = 42
+at#> :q
+```
+
+Commandes : `:help`, `:quit`, `:reset`, `:vars`.
+
+Blocs multi-lignes (`Si`, `Pour`, `Fonction`…) sont détectés automatiquement et
+l'invite devient `..>`.
+
+---
+
 ## Exemples complets
 
 Voir le dossier [`examples/`](examples/) :
@@ -524,9 +710,15 @@ Voir le dossier [`examples/`](examples/) :
 | `boucle.algo`        | Boucle `Pour` avec somme                                         |
 | `moyenne.algo`       | Opérations réelles, `Si`/`Sinon`                                 |
 | `notes.algo`         | Tableaux, recherche de maximum                                   |
-| `types.algo`         | Alias de types (`Type`), tableaux en paramètres                  |
+| `types.algo`         | Alias de types, tableaux en paramètres                           |
 | `fonctions.algo`     | Fonctions récursives, procédures, tableaux                       |
 | `circonference.algo` | **L'exemple canonique du cours** — constantes, I/O, arithmétique |
+| `strings.algo`       | Chapitre 7 — toutes les fonctions/prédéfinis chaîne              |
+| `menu.algo`          | `SELON … CAS … FinSelon`                                         |
+| `notes2.algo`        | `Chaîne[N]` + `SINON SI` chaîné                                  |
+| `etudiants.algo`     | Chapitre 8 — tableau d'enregistrements                           |
+| `personne.algo`      | Enregistrement inline + `Si`                                     |
+| `errors.algo`        | Démonstration du vérificateur (fichier volontairement invalide)  |
 
 **Exemple court — la circonférence (Chapitre 1 du cours officiel) :**
 
@@ -551,38 +743,78 @@ Saisir la valeur du rayon du cercle :
 La circonférence du cercle de rayon 2.5 = 15.7
 ```
 
+**Exemple Chapitre 8 — tableau d'enregistrements :**
+
+```algo
+ALGORITHME Classe
+TYPE
+    Etudiant = ENREGISTREMENT
+        Nom : Chaîne[20]
+        Note : Réel
+    FIN ENREGISTREMENT
+    Groupe = Tableau[1..30] de Etudiant
+VARIABLE
+    C : Groupe
+    n, i : Entier
+    somme, moyenne : Réel
+Début
+    n <- 3
+    C[1].Nom <- "Ahmed"    C[1].Note <- 15.5
+    C[2].Nom <- "Bacem"    C[2].Note <- 12.0
+    C[3].Nom <- "Chiraz"   C[3].Note <- 18.0
+
+    somme <- 0
+    Pour i De 1 A n Faire
+        somme <- somme + C[i].Note
+    FinPour
+    moyenne <- somme / n
+    Ecrire("Moyenne : ", moyenne)
+Fin
+```
+
 ---
 
 ## État du projet
 
-### ✅ Fonctionnel aujourd'hui (Phases 1–8)
+### ✅ Fonctionnel aujourd'hui (Phases 1–14)
 
-- [x] Lexer complet (accents, casse, `←`/`<-`, `..`, virgule décimale, commentaires)
-- [x] Parser récursif descendant, mots-clés doux (`a` variable vs. `A` boucle)
-- [x] Vérificateur sémantique multi-portées (signale **toutes** les erreurs, triées)
-- [x] Interpréteur avec pile d'appels, récursion, court-circuit logique
-- [x] Types scalaires : `Entier`, `Réel`, `Chaîne`, `Booléen`
-- [x] Tableaux 1D et 2D, bornes personnalisées, vérification runtime
-- [x] Chaînes indexables (base 1) — lecture et écriture caractère par caractère
-- [x] `Si` / `Sinon` / `FinSi`
-- [x] `TantQue`, `Pour`, `Répéter … Jusqu'à`
-- [x] `Fonction` / `Procédure`, récursion, paramètres, variables locales
-- [x] Section `Constante`
-- [x] Section `Type` (alias, y compris alias de tableaux)
-- [x] 63 tests automatisés, zéro warning
-- [x] **Fonctions prédéfinies numériques** : `Abs`, `Racine`, `Arrondi`, `Ent`,
-      `Puissance`, `Aléatoire`
-- [x] **Fonctions prédéfinies texte** : `Longueur`, `Trouve`, `Majuscule`,
-      `Minuscule`, `Valeur`, `ConvCh`
-- [x] **Procédures prédéfinies texte** : `Concaténer`, `Sous_Chaîne`
-- [x] **Chaînes à taille fixe** : `Ch : Chaîne[8]`
-- [x] `SELON … CAS … FinSelon` (switch)
-- [x] REPL interactif (`atsharp` sans argument)
-- [x] Messages d'erreur avec soulignement visuel (via `ariadne`)
-- [x] `SINON SI` chaîné
+**Lexer & parser**
+
+- [x] Accents, casse, `←`/`<-`, `..`, virgule décimale, trois styles de commentaires
+- [x] Mots-clés doux (`a` variable vs. `A` boucle)
+- [x] Chaînes avec échappements (`\"`, `\n`, `\t`)
+- [x] Parser récursif descendant, désucrage de `SINON SI`
+
+**Vérificateur sémantique**
+
+- [x] Multi-portées (global, fonction, paramètres, locales)
+- [x] Signale **toutes** les erreurs, triées par position
+- [x] Constantes protégées en écriture
+- [x] Typage strict + élargissement `Entier → Réel`
+- [x] `Tableau`, `Chaîne[N]`, `Enregistrement` (inline et alias)
+
+**Interpréteur**
+
+- [x] Pile d'appels, récursion (max 10 000 frames), court-circuit logique
+- [x] Tous les types scalaires + tableaux 1D/2D + chaînes indexables + enregistrements
+- [x] Tableaux d'enregistrements, accès `C[i].champ`
+- [x] Toutes les structures de contrôle : `Si`, `Sinon Si`, `Selon`, `TantQue`, `Pour`, `Répéter`
+
+**Fonctions prédéfinies** (Chapitres 2 & 7)
+
+- [x] Numériques : `Abs`, `Racine`, `Arrondi`, `Ent`, `Puissance`, `Aléatoire`
+- [x] Texte : `Longueur`, `Trouve`, `Majuscule`, `Minuscule`, `Valeur`, `ConvCh`
+- [x] Procédures : `Concaténer`, `Sous_Chaîne`
+
+**Outils**
+
+- [x] REPL interactif avec blocs multi-lignes
+- [x] Messages d'erreur rustc-style avec soulignement (`ariadne`)
+- [x] **111 tests automatisés, zéro warning**
 
 ### 📋 Prévu
 
+- [ ] **Paramètres `VAR`** (passage par référence) — nécessaire pour `Remplir(Classe, n)` du Chapitre 8
 - [ ] Sous-programmes déclarés dans l'en-tête de l'algorithme (au lieu de top-level)
 - [ ] Packaging : `cargo-dist`, Homebrew, AUR, winget
 
@@ -599,7 +831,7 @@ La circonférence du cercle de rayon 2.5 = 15.7
 
 ```bash
 cargo build              # debug
-cargo build --release    # optimisé (~1 Mo binaire)
+cargo build --release    # optimisé (~1-2 Mo binaire)
 ```
 
 ### Tests
@@ -608,23 +840,27 @@ cargo build --release    # optimisé (~1 Mo binaire)
 cargo test                          # tous les tests
 cargo test --test checker_tests     # seulement le vérificateur
 cargo test --test interpreter_tests # seulement l'interpréteur
+cargo test --test builtins_tests    # seulement les fonctions prédéfinies
+cargo test --test repl_tests        # seulement le REPL
 ```
 
 ### Structure du code
 
 ```
 src/
-├── main.rs           # CLI
+├── main.rs           # CLI + dispatch
 ├── lib.rs            # réexport public
 ├── token.rs          # TokenKind + Token
-├── lexer.rs          # Analyse lexicale (commentaires, nombres, chaînes)
+├── lexer.rs          # Analyse lexicale
 ├── ast.rs            # Arbres (Program, Stmt, Expr, VarType…)
 ├── parser.rs         # Analyse syntaxique récursive descendante
 ├── error.rs          # LexError, ParseError
 ├── checker.rs        # Vérification sémantique multi-portées
-├── value.rs          # Valeurs runtime (Int, Real, Str, Bool, Array)
-└── interpreter.rs    # Évaluation (pile d'appels, environnement)
-└── diagnostics.rs    # Ariadne erreur format
+├── value.rs          # Valeurs runtime (Int, Real, Str, Bool, Array, Record)
+├── interpreter.rs    # Évaluation (pile d'appels, frames)
+├── builtins.rs       # Fonctions/procédures prédéfinies
+├── diagnostics.rs    # Rendu ariadne des erreurs
+└── repl.rs           # REPL interactif
 ```
 
 ### Ajouter un test
@@ -647,14 +883,13 @@ Fin
 
 ### Contribuer une fonction prédéfinie
 
-Les builtins vivent dans un module `builtins.rs` (Phase 9). Le pipeline est :
+Les builtins vivent dans `src/builtins.rs`. Le pipeline est :
 
-1. Ajouter la signature dans le tableau `builtins::SIGNATURES`
-2. Implémenter la logique dans `builtins::call`
-3. Brancher le dispatch dans `checker::check_expr` (`Expr::Call`) et
-   `interpreter::eval_expr` (`Expr::Call`) **avant** la recherche des fonctions
-   utilisateur
-4. Ajouter un test dans `tests/interpreter_tests.rs`
+1. Ajouter la signature dans `builtins::lookup`
+2. Implémenter la logique dans `builtins::execute_function` (ou `execute_procedure`)
+3. Brancher est déjà fait — `checker` et `interpreter` consultent `builtins::lookup`
+   **avant** les fonctions utilisateur
+4. Ajouter un test dans `tests/builtins_tests.rs`
 
 ---
 

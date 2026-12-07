@@ -661,3 +661,83 @@ Fin
         "got: {:?}", errs
     );
 }
+
+
+#[test]
+fn unknown_field_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    p : ENREGISTREMENT
+        Nom : Chaîne
+    FIN ENREGISTREMENT
+DEBUT
+    Ecrire(p.Age)
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("champ `Age` introuvable")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn field_on_scalar_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    x : Entier
+DEBUT
+    Ecrire(x.field)
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("enregistrement") && m.contains("champ")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn record_as_scalar_is_rejected() {
+    let src = r#"
+ALGORITHME T
+VARIABLE
+    p : ENREGISTREMENT
+        Nom : Chaîne
+    FIN ENREGISTREMENT
+DEBUT
+    Ecrire(p)
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("enregistrement") && m.contains("scalaire")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn nested_record_is_rejected() {
+    let src = r#"
+ALGORITHME T
+TYPE
+    Inner = ENREGISTREMENT
+        X : Entier
+    FIN ENREGISTREMENT
+    Outer = ENREGISTREMENT
+        I : Inner
+    FIN ENREGISTREMENT
+VARIABLE
+    o : Outer
+DEBUT
+    Ecrire(1)
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("imbriqués")),
+        "got: {:?}", errs
+    );
+}

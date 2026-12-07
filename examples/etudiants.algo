@@ -1,0 +1,36 @@
+ALGORITHME Classe
+TYPE
+    Etudiant = ENREGISTREMENT
+        Nom : Chaîne[20]
+        Note : Réel
+    FIN ENREGISTREMENT
+    Groupe = Tableau[1..30] de Etudiant
+VARIABLE
+    C : Groupe
+    n, i, nb_admis : Entier
+    somme, moyenne : Réel
+Début
+    n <- 5
+    pour i de 1 A n Faire
+        lire(C[i].Nom)
+        lire(C[i].Note)
+    finpour
+
+
+    Ecrire("Étudiants admis :")
+    nb_admis <- 0
+    Pour i De 1 A n Faire
+        Si C[i].Note >= 10 Alors
+            Ecrire("  - ", C[i].Nom, " (", C[i].Note, ")")
+            nb_admis <- nb_admis + 1
+        FinSi
+    FinPour
+    Ecrire("Total admis : ", nb_admis)
+
+    somme <- 0
+    Pour i De 1 A n Faire
+        somme <- somme + C[i].Note
+    FinPour
+    moyenne <- somme / n
+    Ecrire("Moyenne de classe : ", moyenne)
+Fin

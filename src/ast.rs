@@ -52,16 +52,22 @@ pub enum Type {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum VarType {
-    Scalar(Type),
-    Array { element: Type, bounds: Vec<(i64, i64)> },
-    FixedString(usize),
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub enum TypeRef {
     Builtin(Type),
     Named(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum VarType {
+    Scalar(Type),
+    Array { element: Box<VarType>, bounds: Vec<(i64, i64)> },
+    FixedString(usize),
+    Record(RecordType),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordType {
+    pub fields: Vec<(String, VarType)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +75,22 @@ pub enum VarTypeRef {
     Scalar(TypeRef),
     Array { element: TypeRef, bounds: Vec<(i64, i64)> },
     FixedString(usize),
+    Record(RecordDef),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordDef {
+    pub fields: Vec<FieldDef>,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldDef {
+    pub name: String,
+    pub ty: VarTypeRef,
+    pub line: usize,
+    pub column: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -100,8 +122,9 @@ impl VarType {
     pub fn element_type(&self) -> Type {
         match self {
             VarType::Scalar(t) => *t,
-            VarType::Array { element, .. } => *element,
+            VarType::Array { element, .. } => element.element_type(),
             VarType::FixedString(_) => Type::Chaine,
+            VarType::Record(_) => Type::Chaine, // not really meaningful; error paths use this
         }
     }
 
@@ -120,6 +143,12 @@ impl VarType {
                 format!("Tableau[{}] de {}", dims.join(", "), element.name())
             }
             VarType::FixedString(n) => format!("Chaîne[{}]", n),
+            VarType::Record(rt) => {
+                let fs: Vec<String> = rt.fields.iter()
+                    .map(|(n, t)| format!("{} : {}", n, t.name()))
+                    .collect();
+                format!("Enregistrement({})", fs.join("; "))
+            }
         }
     }
 }
@@ -130,6 +159,7 @@ impl VarType {
 pub enum AssignTarget {
     Var(String),
     Index { name: String, indices: Vec<Expr> },
+    Field { base: Box<Expr>, field: String },
 }
 
 #[derive(Debug, Clone)]
@@ -240,6 +270,12 @@ pub enum Expr {
     Index {
         name: String,
         indices: Vec<Expr>,
+        line: usize,
+        column: usize,
+    },
+    Field {
+        base: Box<Expr>,
+        field: String,
         line: usize,
         column: usize,
     },

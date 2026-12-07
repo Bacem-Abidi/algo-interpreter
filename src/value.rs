@@ -1,4 +1,5 @@
 use crate::ast::Type;
+use crate::ast::VarType;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -7,6 +8,12 @@ pub enum Value {
     Str(String),
     Bool(bool),
     Array(ArrayValue),
+    Record(RecordValue),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordValue {
+    pub fields: Vec<(String, Value)>,
 }
 
 impl Value {
@@ -30,6 +37,14 @@ impl std::fmt::Display for Value {
             Value::Str(s) => write!(f, "{}", s),
             Value::Bool(b) => write!(f, "{}", if *b { "vrai" } else { "faux" }),
             Value::Array(_) => write!(f, "<tableau>"),
+            Value::Record(rv) => {
+                write!(f, "{{ ")?;
+                for (i, (name, val)) in rv.fields.iter().enumerate() {
+                    if i > 0 { write!(f, ", ")?; }
+                    write!(f, "{} = {}", name, val)?;
+                }
+                write!(f, " }}")
+            }
         }
     }
 }
@@ -49,26 +64,25 @@ pub(crate) fn format_real(x: f64) -> String {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArrayValue {
-    pub element: Type,
+    pub element: Box<VarType>,
     pub bounds: Vec<(i64, i64)>,
     /// Flattened row-major storage. Length = product of dimensions.
     pub data: Vec<Value>,
 }
 
+
 impl ArrayValue {
-    pub fn new(element: Type, bounds: Vec<(i64, i64)>) -> Self {
+    pub fn new(element: Box<VarType>, bounds: Vec<(i64, i64)>) -> Self {
         let total: usize = bounds
             .iter()
             .map(|(lo, hi)| (hi - lo + 1).max(0) as usize)
             .product();
         let data = (0..total)
-            .map(|_| Value::default_for(element))
+            .map(|_| default_for_var_type(&element))
             .collect();
         Self { element, bounds, data }
     }
 
-    /// Compute row-major flat index, checking each dimension's bounds.
-    /// The number of indices is guaranteed correct by the checker.
     pub fn flat_index(&self, indices: &[i64]) -> Result<usize, String> {
         debug_assert_eq!(indices.len(), self.bounds.len());
         let mut flat: usize = 0;
@@ -76,15 +90,31 @@ impl ArrayValue {
             if *idx < *lo || *idx > *hi {
                 return Err(format!(
                     "indice {} hors bornes pour la dimension {} : bornes [{}, {}]",
-                    idx,
-                    d + 1,
-                    lo,
-                    hi
+                    idx, d + 1, lo, hi
                 ));
             }
             let size = (hi - lo + 1) as usize;
             flat = flat * size + (*idx - lo) as usize;
         }
         Ok(flat)
+    }
+}
+
+pub fn default_for_var_type(ty: &VarType) -> Value {
+    match ty {
+        VarType::Scalar(t) => Value::default_for(*t),
+        VarType::FixedString(_) => Value::Str(String::new()),
+        VarType::Record(rt) => {
+            Value::Record(RecordValue {
+                fields: rt
+                    .fields
+                    .iter()
+                    .map(|(n, t)| (n.clone(), default_for_var_type(t)))
+                    .collect(),
+            })
+        }
+        VarType::Array { element, bounds } => {
+            Value::Array(ArrayValue::new(element.clone(), bounds.clone()))
+        }
     }
 }
