@@ -680,7 +680,7 @@ fichier `.algo` :
 
 ```
 $ atsharp
-AT# v0.2.0 — Interpréteur d'algorithmique tunisienne
+AT# v1.0.0 — Interpréteur d'algorithmique tunisienne
 Tapez :help pour l'aide, :quit pour quitter.
 
 at#> x : Entier
