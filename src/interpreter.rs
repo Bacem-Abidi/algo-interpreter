@@ -7,6 +7,13 @@ use crate::builtins;
 
 const MAX_CALL_DEPTH: usize = 10_000;
 
+
+pub enum LValue {
+    Var(String),
+    Index { name: String, indices: Vec<i64> },
+    Field { base: Box<LValue>, field: String },
+}
+
 #[derive(Debug)]
 pub struct RuntimeError {
     pub message: String,
@@ -662,191 +669,18 @@ impl Interpreter {
         line: usize,
         column: usize,
     ) -> Result<(), RuntimeError> {
-        match target {
-            AssignTarget::Var(name) => {
-                let ty = self.get_type(name).cloned().ok_or_else(|| RuntimeError {
-                    message: format!("variable `{}` non déclarée", name),
-                    line,
-                    column,
-                })?;
-                match ty {
-                    VarType::Scalar(t) => {
-                        self.set_var(name, coerce_assign(v, t))
-                    }
-                    VarType::FixedString(n) => {
-                        if let Value::Str(s) = &v {
-                            let len = s.chars().count();
-                            if len > n {
-                                return Err(RuntimeError {
-                                    message: format!(
-                                        "chaîne trop longue pour `{}` : {} caractères, capacité {}",
-                                        name, len, n
-                                    ),
-                                    line,
-                                    column,
-                                });
-                            }
-                        }
-                        self.set_var(name, v)
-                    }
-                    VarType::Record(_) => Err(RuntimeError {
-                        message: format!(
-                            "affectation d'un enregistrement entier non supportée ; affectez champ par champ"
-                        ),
-                        line,
-                        column,
-                    }),
-                    VarType::Array { .. } => Err(RuntimeError {
-                        message: format!("affectation de tableau entier non supportée"),
-                        line,
-                        column,
-                    }),
-                }
-            }
-            AssignTarget::Field { base, field } => {
-                // Evaluate base to a value we can mutate via get_var_mut
-                match base.as_ref() {
-                    Expr::Ident { name, line: vl, column: vc } => {
-                        let var = self.get_var_mut(name).ok_or_else(|| RuntimeError {
-                            message: format!("variable `{}` non déclarée", name),
-                            line: *vl, column: *vc,
-                        })?;
-                        match var {
-                            Value::Record(rv) => {
-                                let entry = rv.fields.iter_mut().find(|(n, _)| n == field)
-                                    .ok_or_else(|| RuntimeError {
-                                        message: format!("champ `{}` introuvable", field),
-                                        line, column,
-                                    })?;
-                                entry.1 = v;
-                                Ok(())
-                            }
-                            _ => Err(RuntimeError {
-                                message: format!("`{}` n'est pas un enregistrement", name),
-                                line, column,
-                            }),
-                        }
-                    }
-                    Expr::Index { name, indices, .. } => {
-                        let idx_vals = self.eval_indices(indices)?;
-                        let arr = match self.get_var_mut(name) {
-                            Some(Value::Array(a)) => a,
-                            _ => return Err(RuntimeError {
-                                message: format!("`{}` n'est pas un tableau", name),
-                                line, column,
-                            }),
-                        };
-                        let flat = arr.flat_index(&idx_vals).map_err(|msg| RuntimeError {
-                            message: format!("`{}` : {}", name, msg),
-                            line, column,
-                        })?;
-                        match &mut arr.data[flat] {
-                            Value::Record(rv) => {
-                                let entry = rv.fields.iter_mut().find(|(n, _)| n == field)
-                                    .ok_or_else(|| RuntimeError {
-                                        message: format!("champ `{}` introuvable", field),
-                                        line, column,
-                                    })?;
-                                entry.1 = v;
-                                Ok(())
-                            }
-                            _ => Err(RuntimeError {
-                                message: format!("`{}[{}]` n'est pas un enregistrement", name, idx_vals.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")),
-                                line, column,
-                            }),
-                        }
-                    }
-                    _ => Err(RuntimeError {
-                        message: "cible d'affectation invalide".to_string(),
-                        line, column,
-                    }),
-                }
-            }
+        let lv = match target {
+            AssignTarget::Var(name) => LValue::Var(name.clone()),
             AssignTarget::Index { name, indices } => {
                 let idx_vals = self.eval_indices(indices)?;
-
-                let var = self.get_var_mut(name).ok_or_else(|| RuntimeError {
-                    message: format!("variable `{}` non déclarée", name),
-                    line,
-                    column,
-                })?;
-
-                match var {
-                    Value::Array(a) => {
-                        let elem_var_ty = a.element.as_ref().clone();
-                        let scalar_ty = match &elem_var_ty {
-                            VarType::Scalar(t) => *t,
-                            VarType::FixedString(_) => Type::Chaine,
-                            VarType::Record(_) | VarType::Array { .. } => {
-                                return Err(RuntimeError {
-                                    message: "affectation à un élément de type complexe non supportée".to_string(),
-                                    line,
-                                    column,
-                                });
-                            }
-                        };
-                        let flat = a.flat_index(&idx_vals).map_err(|msg| RuntimeError {
-                            message: format!("`{}` : {}", name, msg),
-                            line,
-                            column,
-                        })?;
-                        a.data[flat] = coerce_assign(v, scalar_ty);
-                        Ok(())
-                    }
-                    Value::Str(s) => {
-                        let new_char = match &v {
-                            Value::Str(vs) if vs.chars().count() == 1 => {
-                                vs.chars().next().unwrap()
-                            }
-                            Value::Str(vs) => {
-                                return Err(RuntimeError {
-                                    message: format!(
-                                        "affectation à un caractère de `{}` : longueur 1 attendue, trouvée {}",
-                                        name,
-                                        vs.chars().count()
-                                    ),
-                                    line,
-                                    column,
-                                });
-                            }
-                            _ => {
-                                return Err(RuntimeError {
-                                    message: format!(
-                                        "affectation à un caractère de `{}` : une chaîne est attendue",
-                                        name
-                                    ),
-                                    line,
-                                    column,
-                                });
-                            }
-                        };
-
-                        let i = idx_vals.first().copied().unwrap_or(0);
-                        let mut chars: Vec<char> = s.chars().collect();
-                        if i < 1 || (i as usize) > chars.len() {
-                            return Err(RuntimeError {
-                                message: format!(
-                                    "indice {} hors bornes pour la chaîne `{}` (longueur {})",
-                                    i,
-                                    name,
-                                    chars.len()
-                                ),
-                                line,
-                                column,
-                            });
-                        }
-                        chars[(i - 1) as usize] = new_char;
-                        *s = chars.into_iter().collect();
-                        Ok(())
-                    }
-                    _ => Err(RuntimeError {
-                        message: format!("`{}` n'est pas indexable", name),
-                        line,
-                        column,
-                    }),
-                }
+                LValue::Index { name: name.clone(), indices: idx_vals }
             }
-        }
+            AssignTarget::Field { base, field } => {
+                let base_lv = self.capture_lvalue(base, line, column)?;
+                LValue::Field { base: Box::new(base_lv), field: field.clone() }
+            }
+        };
+        self.write_lvalue(&lv, v, false)
     }
 
     fn call(
@@ -867,20 +701,36 @@ impl Interpreter {
             })?;
 
         // --- 1. Evaluate arguments in the caller's frame ---
-        let mut arg_vals: Vec<Value> = Vec::with_capacity(args.len());
+        struct ArgBinding {
+            value: Value,
+            writeback: Option<LValue>,
+        }
+        let mut bindings: Vec<ArgBinding> = Vec::with_capacity(args.len());
         for (arg, param) in args.iter().zip(&func.params) {
-            let resolved_param =
-                self.resolve_var_type_ref(&param.ty, param.line, param.column)?;
-            match (&resolved_param, arg) {
-                (VarType::Array { .. }, Expr::Ident { name: vname, line: vl, column: vc }) => {
-                    let v = self.get_var(vname).cloned().ok_or_else(|| RuntimeError {
-                        message: format!("variable `{}` non déclarée", vname),
-                        line: *vl,
-                        column: *vc,
-                    })?;
-                    arg_vals.push(v);
-                }
-                _ => arg_vals.push(self.eval_expr(arg)?),
+            if param.is_var {
+                let lv = self.capture_lvalue(arg, line, column)?;
+                let value = self.read_lvalue(&lv, line, column)?;
+                bindings.push(ArgBinding {
+                    value,
+                    writeback: Some(lv),
+                });
+            } else {
+                let resolved_param =
+                    self.resolve_var_type_ref(&param.ty, param.line, param.column)?;
+                let value = match (&resolved_param, arg) {
+                    (VarType::Array { .. }, Expr::Ident { name: vname, line: vl, column: vc }) => {
+                        self.get_var(vname).cloned().ok_or_else(|| RuntimeError {
+                            message: format!("variable `{}` non déclarée", vname),
+                            line: *vl,
+                            column: *vc,
+                        })?
+                    }
+                    _ => self.eval_expr(arg)?,
+                };
+                bindings.push(ArgBinding {
+                    value,
+                    writeback: None,
+                });
             }
         }
 
@@ -904,10 +754,10 @@ impl Interpreter {
         };
 
         // --- 3a. Bind parameters ---
-        for (param, val) in func.params.iter().zip(arg_vals) {
+        for (param, binding) in func.params.iter().zip(bindings.iter()) {
             let resolved = self.resolve_var_type_ref(&param.ty, param.line, param.column)?;
             if let VarType::FixedString(n) = &resolved {
-                if let Value::Str(s) = &val {
+                if let Value::Str(s) = &binding.value {
                     if s.chars().count() > *n {
                         return Err(RuntimeError {
                             message: format!(
@@ -922,7 +772,7 @@ impl Interpreter {
                     }
                 }
             }
-            frame.vars.insert(param.name.clone(), val);
+            frame.vars.insert(param.name.clone(), binding.value.clone());
             frame.types.insert(param.name.clone(), resolved);
         }
 
@@ -956,10 +806,36 @@ impl Interpreter {
         // --- 4. Push, execute, pop ---
         self.frames.push(frame);
         let result = self.exec_block(&func.body);
+
+        // Capture writeback values from the frame before popping
+        let writebacks: Vec<Option<Value>> = if result.is_ok() {
+            func.params
+                .iter()
+                .zip(&bindings)
+                .map(|(p, b)| {
+                    b.writeback.as_ref().map(|_| {
+                        self.frames
+                            .last()
+                            .and_then(|f| f.vars.get(&p.name).cloned())
+                            .unwrap_or(Value::Int(0))
+                    })
+                })
+                .collect()
+        } else {
+            vec![None; bindings.len()]
+        };
+
         self.frames.pop();
         let flow = result?;
 
-        // --- 5. Return ---
+        // --- 5. Writeback VAR parameters ---
+        for (binding, new_val)  in bindings.iter().zip(writebacks) {
+            if let (Some(lv), Some(v)) = (&binding.writeback, new_val) {
+                self.write_lvalue(lv, v, true)?;
+            }
+        }
+
+        // --- 6. Return ---
         let fallback = self.default_return_value(&func.return_type);
         Ok(match flow {
             Flow::Return(v) => v,
@@ -1280,6 +1156,253 @@ impl Interpreter {
         column: usize,
     ) -> Result<VarType, RuntimeError> {
         self.resolve_var_type_ref(ty, line, column)
+    }
+
+    fn capture_lvalue(
+        &mut self,
+        expr: &Expr,
+        line: usize,
+        column: usize,
+    ) -> Result<LValue, RuntimeError> {
+        match expr {
+            Expr::Ident { name, .. } => Ok(LValue::Var(name.clone())),
+            Expr::Index { name, indices, .. } => {
+                let idx_vals = self.eval_indices(indices)?;
+                Ok(LValue::Index { name: name.clone(), indices: idx_vals })
+            }
+            Expr::Field { base, field, .. } => {
+                let base_lv = self.capture_lvalue(base, line, column)?;
+                Ok(LValue::Field { base: Box::new(base_lv), field: field.clone() })
+            }
+            _ => Err(RuntimeError {
+                message: "argument VAR : variable, élément ou champ attendu".to_string(),
+                line,
+                column,
+            }),
+        }
+    }
+
+    fn read_lvalue(&mut self, lv: &LValue, line: usize, column: usize) -> Result<Value, RuntimeError> {
+        match lv {
+            LValue::Var(name) => self.get_var(name).cloned().ok_or_else(|| RuntimeError {
+                message: format!("variable `{}` non déclarée", name),
+                line, column,
+            }),
+            LValue::Index { name, indices } => {
+                let var = self.get_var(name).cloned().ok_or_else(|| RuntimeError {
+                    message: format!("variable `{}` non déclarée", name),
+                    line, column,
+                })?;
+                match var {
+                    Value::Array(a) => {
+                        let flat = a.flat_index(indices).map_err(|msg| RuntimeError {
+                            message: format!("`{}` : {}", name, msg),
+                            line, column,
+                        })?;
+                        Ok(a.data[flat].clone())
+                    }
+                    _ => Err(RuntimeError {
+                        message: format!("`{}` n'est pas un tableau", name),
+                        line, column,
+                    }),
+                }
+            }
+            LValue::Field { base, field } => {
+                let base_val = self.read_lvalue(base, line, column)?;
+                match base_val {
+                    Value::Record(rv) => rv
+                        .fields
+                        .iter()
+                        .find(|(n, _)| n == field)
+                        .map(|(_, v)| v.clone())
+                        .ok_or_else(|| RuntimeError {
+                            message: format!("champ `{}` introuvable", field),
+                            line, column,
+                        }),
+                    _ => Err(RuntimeError {
+                        message: "accès à un champ sur une valeur non-enregistrement".to_string(),
+                        line, column,
+                    }),
+                }
+            }
+        }
+    }
+
+    fn write_lvalue(
+        &mut self,
+        lv: &LValue,
+        value: Value,
+        allow_whole_compound: bool,
+    ) -> Result<(), RuntimeError> {
+        match lv {
+            LValue::Var(name) => {
+                let ty = self.get_type(name).cloned().ok_or_else(|| RuntimeError {
+                    message: format!("variable `{}` non déclarée", name),
+                    line: 0,
+                    column: 0,
+                })?;
+                match ty {
+                    VarType::Scalar(t) => self.set_var(name, coerce_assign(value, t)),
+                    VarType::FixedString(n) => {
+                        if let Value::Str(s) = &value {
+                            if s.chars().count() > n {
+                                return Err(RuntimeError {
+                                    message: format!(
+                                        "chaîne trop longue pour `{}` : {} caractères, capacité {}",
+                                        name,
+                                        s.chars().count(),
+                                        n
+                                    ),
+                                    line: 0,
+                                    column: 0,
+                                });
+                            }
+                        }
+                        self.set_var(name, value)
+                    }
+                    VarType::Record(_) if allow_whole_compound => self.set_var(name, value),
+                    VarType::Record(_) => Err(RuntimeError {
+                        message:
+                            "affectation d'un enregistrement entier non supportée ; affectez champ par champ"
+                                .to_string(),
+                        line: 0,
+                        column: 0,
+                    }),
+                    VarType::Array { .. } if allow_whole_compound => self.set_var(name, value),
+                    VarType::Array { .. } => Err(RuntimeError {
+                        message: "affectation de tableau entier non supportée".to_string(),
+                        line: 0,
+                        column: 0,
+                    }),
+                }
+            }
+            LValue::Index { name, indices } => {
+                let arr_opt = match self.get_var_mut(name) {
+                    Some(Value::Array(a)) => Some(a),
+                    _ => None,
+                };
+                if let Some(a) = arr_opt {
+                    let flat = a.flat_index(indices).map_err(|msg| RuntimeError {
+                        message: format!("`{}` : {}", name, msg),
+                        line: 0,
+                        column: 0,
+                    })?;
+                    a.data[flat] = value;
+                    return Ok(());
+                }
+                // String char write
+                let s = match self.get_var_mut(name) {
+                    Some(Value::Str(s)) => s,
+                    _ => {
+                        return Err(RuntimeError {
+                            message: format!("`{}` n'est pas indexable", name),
+                            line: 0,
+                            column: 0,
+                        });
+                    }
+                };
+                let new_char = match &value {
+                    Value::Str(vs) if vs.chars().count() == 1 => vs.chars().next().unwrap(),
+                    _ => {
+                        return Err(RuntimeError {
+                            message: format!("affectation à un caractère de `{}` : longueur 1 attendue", name),
+                            line: 0,
+                            column: 0,
+                        });
+                    }
+                };
+                let i = indices.first().copied().unwrap_or(0);
+                let mut chars: Vec<char> = s.chars().collect();
+                if i < 1 || (i as usize) > chars.len() {
+                    return Err(RuntimeError {
+                        message: format!(
+                            "indice {} hors bornes pour la chaîne `{}` (longueur {})",
+                            i, name, chars.len()
+                        ),
+                        line: 0,
+                        column: 0,
+                    });
+                }
+                chars[(i - 1) as usize] = new_char;
+                *s = chars.into_iter().collect();
+                Ok(())
+            }
+            LValue::Field { base, field } => match base.as_ref() {
+                LValue::Var(name) => {
+                    let var = self.get_var_mut(name).ok_or_else(|| RuntimeError {
+                        message: format!("variable `{}` non déclarée", name),
+                        line: 0,
+                        column: 0,
+                    })?;
+                    match var {
+                        Value::Record(rv) => {
+                            let entry = rv
+                                .fields
+                                .iter_mut()
+                                .find(|(n, _)| n == field)
+                                .ok_or_else(|| RuntimeError {
+                                    message: format!("champ `{}` introuvable", field),
+                                    line: 0,
+                                    column: 0,
+                                })?;
+                            entry.1 = value;
+                            Ok(())
+                        }
+                        _ => Err(RuntimeError {
+                            message: format!("`{}` n'est pas un enregistrement", name),
+                            line: 0,
+                            column: 0,
+                        }),
+                    }
+                }
+                LValue::Index { name, indices } => {
+                    let arr = match self.get_var_mut(name) {
+                        Some(Value::Array(a)) => a,
+                        _ => {
+                            return Err(RuntimeError {
+                                message: format!("`{}` n'est pas un tableau", name),
+                                line: 0,
+                                column: 0,
+                            });
+                        }
+                    };
+                    let flat = arr.flat_index(indices).map_err(|msg| RuntimeError {
+                        message: format!("`{}` : {}", name, msg),
+                        line: 0,
+                        column: 0,
+                    })?;
+                    match &mut arr.data[flat] {
+                        Value::Record(rv) => {
+                            let entry = rv
+                                .fields
+                                .iter_mut()
+                                .find(|(n, _)| n == field)
+                                .ok_or_else(|| RuntimeError {
+                                    message: format!("champ `{}` introuvable", field),
+                                    line: 0,
+                                    column: 0,
+                                })?;
+                            entry.1 = value;
+                            Ok(())
+                        }
+                        _ => Err(RuntimeError {
+                            message: format!(
+                                "`{}[{}]` n'est pas un enregistrement",
+                                name,
+                                indices.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")
+                            ),
+                            line: 0,
+                            column: 0,
+                        }),
+                    }
+                }
+                LValue::Field { .. } => Err(RuntimeError {
+                    message: "enregistrement imbriqué : accès VAR non supporté".to_string(),
+                    line: 0,
+                    column: 0,
+                }),
+            },
+        }
     }
 
 }

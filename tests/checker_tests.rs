@@ -741,3 +741,70 @@ Fin
         "got: {:?}", errs
     );
 }
+
+#[test]
+fn var_arg_literal_is_rejected() {
+    let src = r#"
+Procédure P(VAR x : Entier)
+Début
+    x <- 0
+Fin
+
+ALGORITHME T
+DEBUT
+    P(5)
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("VAR") && m.contains("variable")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn var_arg_expression_is_rejected() {
+    let src = r#"
+Procédure P(VAR x : Entier)
+Début
+    x <- 0
+Fin
+
+ALGORITHME T
+VARIABLE
+    a, b : Entier
+DEBUT
+    P(a + b)
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("VAR")),
+        "got: {:?}", errs
+    );
+}
+
+#[test]
+fn var_arg_call_result_is_rejected() {
+    let src = r#"
+Fonction F() : Entier
+Début
+    Retourner 1
+Fin
+
+Procédure P(VAR x : Entier)
+Début
+    x <- 0
+Fin
+
+ALGORITHME T
+DEBUT
+    P(F())
+Fin
+"#;
+    let errs = check_source(src);
+    assert!(
+        errs.iter().any(|m| m.contains("VAR")),
+        "got: {:?}", errs
+    );
+}

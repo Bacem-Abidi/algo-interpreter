@@ -177,6 +177,8 @@ impl Parser {
     }
 
     fn parse_param_group(&mut self) -> Result<Vec<Param>, ParseError> {
+        let is_var = self.eat(&TokenKind::Var);
+
         let mut names = Vec::new();
         let (first, first_tok) = self.expect_ident("nom de paramètre")?;
         names.push((first, first_tok));
@@ -192,6 +194,7 @@ impl Parser {
             .map(|(name, tok)| Param {
                 name,
                 ty: ty.clone(),
+                is_var,
                 line: tok.line,
                 column: tok.column,
             })

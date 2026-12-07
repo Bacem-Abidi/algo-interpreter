@@ -31,6 +31,7 @@ pub struct Function {
 pub struct Param {
     pub name: String,
     pub ty: VarTypeRef,
+    pub is_var: bool,
     pub line: usize,
     pub column: usize,
 }

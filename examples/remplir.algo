@@ -1,0 +1,53 @@
+Procédure Remplir(Var C : Groupe; VAR n : Entier)
+Variables
+    i : Entier
+Début
+    Ecrire("Nombre d'étudiants : ")
+    Lire(n)
+    Pour i De 1 A n Faire
+        Ecrire("Nom ", i, " : ")
+        Lire(C[i].Nom)
+        Ecrire("Note ", i, " : ")
+        Lire(C[i].Note)
+    FinPour
+Fin
+
+Procédure Afficher(C : Groupe; n : Entier)
+Variables
+    i : Entier
+Début
+    Pour i De 1 A n Faire
+        Si C[i].Note >= 10 Alors
+            Ecrire(C[i].Nom, " : ", C[i].Note)
+        FinSi
+    FinPour
+Fin
+
+Procédure Moyenne(C : Groupe; n : Entier)
+Variables
+    i : Entier
+    somme : Réel
+Début
+    somme <- 0
+    Pour i De 1 A n Faire
+        somme <- somme + C[i].Note
+    FinPour
+    Ecrire("Moyenne : ", somme / n)
+Fin
+
+ALGORITHME Classe
+TYPE
+    Etudiant = ENREGISTREMENT
+        Nom : Chaîne[20]
+        Note : Réel
+    FIN ENREGISTREMENT
+    Groupe = Tableau[1..30] de Etudiant
+Variables
+    C : Groupe
+    n : Entier
+Début
+    Remplir(C, n)
+    Ecrire("--- Admis ---")
+    Afficher(C, n)
+    Moyenne(C, n)
+Fin

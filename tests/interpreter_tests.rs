@@ -1191,3 +1191,161 @@ FIN
     assert_eq!(code, 0, "stderr: {}", err);
     assert_eq!(out, "X 10\n");
 }
+
+#[test]
+fn var_scalar_modifies_caller() {
+    let src = r#"
+Procédure Double(VAR x : Entier)
+Début
+    x <- x * 2
+Fin
+
+ALGORITHME T
+VARIABLE
+    n : Entier
+DEBUT
+    n <- 5
+    Double(n)
+    ECRIRE(n)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "10\n");
+}
+
+#[test]
+fn var_array_modifies_caller() {
+    let src = r#"
+Procédure Remplir(VAR t : Tableau[1..3] de Entier)
+Variables
+    i : Entier
+Début
+    Pour i De 1 A 3 Faire
+        t[i] <- i * 10
+    FinPour
+Fin
+
+ALGORITHME T
+VARIABLE
+    t : Tableau[1..3] de Entier
+    i : Entier
+DEBUT
+    Remplir(t)
+    Pour i De 1 A 3 Faire
+        ECRIRE(t[i])
+    FinPour
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "10\n20\n30\n");
+}
+
+#[test]
+fn var_element_of_array() {
+    let src = r#"
+Procédure Double(VAR x : Entier)
+Début
+    x <- x * 2
+Fin
+
+ALGORITHME T
+VARIABLE
+    t : Tableau[1..3] de Entier
+DEBUT
+    t[1] <- 5
+    t[2] <- 10
+    t[3] <- 15
+    Double(t[2])
+    ECRIRE(t[1], " ", t[2], " ", t[3])
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "5 20 15\n");
+}
+
+#[test]
+fn var_field_of_record() {
+    let src = r#"
+Procédure Anniversaire(VAR age : Entier)
+Début
+    age <- age + 1
+Fin
+
+ALGORITHME T
+VARIABLE
+    p : ENREGISTREMENT
+        Nom : Chaîne
+        Age : Entier
+    FIN ENREGISTREMENT
+DEBUT
+    p.Nom <- "Ali"
+    p.Age <- 20
+    Anniversaire(p.Age)
+    ECRIRE(p.Nom, " ", p.Age)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "Ali 21\n");
+}
+
+#[test]
+fn var_and_value_mixed() {
+    let src = r#"
+Procédure Echange(VAR a : Entier; VAR b : Entier)
+Variables
+    tmp : Entier
+Début
+    tmp <- a
+    a <- b
+    b <- tmp
+Fin
+
+ALGORITHME T
+VARIABLE
+    x, y : Entier
+DEBUT
+    x <- 1
+    y <- 2
+    Echange(x, y)
+    ECRIRE(x, " ", y)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "2 1\n");
+}
+
+#[test]
+fn var_record_whole_replacement() {
+    let src = r#"
+
+
+Procédure Reset(VAR p : Point)
+Début
+    p.X <- 0
+    p.Y <- 0
+Fin
+
+ALGORITHME T
+TYPE
+    Point = ENREGISTREMENT
+        X : Entier
+        Y : Entier
+    FIN ENREGISTREMENT
+VARIABLE
+    pt : Point
+DEBUT
+    pt.X <- 5
+    pt.Y <- 10
+    Reset(pt)
+    ECRIRE(pt.X, ",", pt.Y)
+FIN
+"#;
+    let (out, err, code) = run_bin(src, "");
+    assert_eq!(code, 0, "stderr: {}", err);
+    assert_eq!(out, "0,0\n");
+}

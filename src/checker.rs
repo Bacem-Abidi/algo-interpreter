@@ -22,7 +22,7 @@ impl std::fmt::Display for SemanticError {
 
 #[derive(Clone)]
 struct FunctionSig {
-    params: Vec<(String, VarType)>,
+    params: Vec<(String, VarType, bool)>, 
     return_type: Option<Type>,
     line: usize,
     column: usize,
@@ -118,7 +118,7 @@ impl Checker {
             let mut params = Vec::new();
             for p in &f.params {
                 match self.resolve_var_type_ref(&p.ty, p.line, p.column) {
-                    Some(vt) => params.push((p.name.clone(), vt)),
+                    Some(vt) => params.push((p.name.clone(), vt, p.is_var)),
                     None => {} // error already recorded
                 }
             }
@@ -1324,17 +1324,62 @@ impl Checker {
             return;
         }
 
-        for (i, (arg, (_, param_ty))) in args.iter().zip(&sig.params).enumerate() {
-            
+        for (i, (arg, (_, param_ty, is_var))) in args.iter().zip(&sig.params).enumerate() {
+
+            if *is_var {
+                match arg {
+                    Expr::Ident { .. } | Expr::Index { .. } | Expr::Field { .. } => {}
+                    _ => {
+                        self.error(
+                            format!(
+                                "argument {} : une variable, un élément de tableau ou un champ est attendu (paramètre VAR)",
+                                i + 1
+                            ),
+                            line,
+                            column,
+                        );
+                    }
+                }
+            }
+
             match (param_ty, arg) {
-                (VarType::Record(_), _) => self.error(
-                    format!(
-                        "argument {} : le passage d'enregistrements en paramètre n'est pas encore supporté",
-                        i + 1
-                    ),
-                    line,
-                    column,
-                ),
+                (VarType::Record(expected), _) => {
+                    match self.resolve_expr_var_type(arg) {
+                        Some(VarType::Record(actual)) => {
+                            if &actual != expected {
+                                self.error(
+                                    format!(
+                                        "argument {} : type d'enregistrement incompatible (champs différents)",
+                                        i + 1
+                                    ),
+                                    line,
+                                    column,
+                                );
+                            }
+                        }
+                        Some(other) => {
+                            self.error(
+                                format!(
+                                    "argument {} : un enregistrement est attendu, trouvé `{}`",
+                                    i + 1,
+                                    other.name()
+                                ),
+                                line,
+                                column,
+                            );
+                        }
+                        None => {
+                            self.error(
+                                format!(
+                                    "argument {} : le passage d'enregistrements en paramètre n'est pas encore supporté",
+                                    i + 1
+                                ),
+                                line,
+                                column,
+                            );
+                        }
+                    }
+                }
                 (VarType::Array { element, bounds }, Expr::Ident { name: vname, line: vl, column: vc }) => {
                     match self.lookup(vname) {
                         Some(VarType::Record(_)) => self.error(

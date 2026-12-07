@@ -16,7 +16,7 @@ pub enum TokenKind {
     Repeter, JusquA,
     Selon, Cas, FinSelon,
     Fonction, Procedure, Retourner,
-    Fonctions, Procedures,
+    Fonctions, Procedures, Var,
     Ecrire, Lire,
     Entier, Reel, Chaine, Booleen, Tableau,
     Vrai, Faux,
