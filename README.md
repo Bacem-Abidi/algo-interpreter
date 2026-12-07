@@ -68,13 +68,25 @@ traduction. Quelques exemples :
 
 ## Installation
 
-### Depuis les sources (recommandé aujourd'hui)
+### Linux et macOS — une ligne (recommandé aujourd'hui)
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/YOUR-USERNAME/atsharp/releases/latest/download/atsharp-installer.sh | sh
+```
+
+### Windows — PowerShell
+
+```powershell
+powershell -c "irm https://github.com/YOUR-USERNAME/atsharp/releases/latest/download/atsharp-installer.ps1 | iex"
+```
+
+### Depuis les sources
 
 Prérequis : **Rust 1.70+** ([rustup.rs](https://rustup.rs)).
 
 ```bash
-git clone https://github.com/<votre-compte>/atsharp.git
-cd atsharp
+git clone https://github.com/Bacem-Abidi/algo-interpreter.git
+cd algo-interpreter
 cargo install --path .
 ```
 
@@ -127,13 +139,20 @@ printf "2.5\n" | atsharp examples/circonference.algo
 | `0`  | Succès                                                 |
 | `1`  | Erreur lexicale, syntaxique, sémantique ou d'exécution |
 
-Les erreurs sont imprimées sur **stderr** avec numéro de ligne et colonne :
+Les erreurs sont imprimées avec **ariadne** pour plus details:
 
 ```
-✗ 2 erreurs sémantiques détectées
+✗ 1 erreur sémantique détectée
 
-  ligne 8, colonne 5 : variable `z` non déclarée
-  ligne 12, colonne 8 : la condition de `Si` doit être de type `Booléen`, trouvée `Entier`
+[S001] Error: variable `y` non déclarée
+   ╭─[ /tmp/bad.algo:5:5 ]
+   │
+ 5 │     y <- 5
+   │     ┬
+   │     ╰── variable `y` non déclarée
+   │
+   │ Note: à la ligne 5, colonne 5
+───╯
 ```
 
 Toutes les erreurs sont signalées en une seule passe — comme un vrai compilateur.
@@ -551,22 +570,19 @@ La circonférence du cercle de rayon 2.5 = 15.7
 - [x] Section `Constante`
 - [x] Section `Type` (alias, y compris alias de tableaux)
 - [x] 63 tests automatisés, zéro warning
-
-### 🚧 En cours (Phase 9)
-
-- [ ] **Fonctions prédéfinies numériques** : `Abs`, `Racine`, `Arrondi`, `Ent`,
+- [x] **Fonctions prédéfinies numériques** : `Abs`, `Racine`, `Arrondi`, `Ent`,
       `Puissance`, `Aléatoire`
-- [ ] **Fonctions prédéfinies texte** : `Longueur`, `Trouve`, `Majuscule`,
+- [x] **Fonctions prédéfinies texte** : `Longueur`, `Trouve`, `Majuscule`,
       `Minuscule`, `Valeur`, `ConvCh`
-- [ ] **Procédures prédéfinies texte** : `Concaténer`, `Sous_Chaîne`
-- [ ] **Chaînes à taille fixe** : `Ch : Chaîne[8]`
+- [x] **Procédures prédéfinies texte** : `Concaténer`, `Sous_Chaîne`
+- [x] **Chaînes à taille fixe** : `Ch : Chaîne[8]`
+- [x] `SELON … CAS … FinSelon` (switch)
+- [x] REPL interactif (`atsharp` sans argument)
+- [x] Messages d'erreur avec soulignement visuel (via `ariadne`)
+- [x] `SINON SI` chaîné
 
 ### 📋 Prévu
 
-- [ ] `SINON SI` chaîné
-- [ ] `SELON … CAS … FinSelon` (switch)
-- [ ] REPL interactif (`atsharp` sans argument)
-- [ ] Messages d'erreur avec soulignement visuel (via `ariadne`)
 - [ ] Sous-programmes déclarés dans l'en-tête de l'algorithme (au lieu de top-level)
 - [ ] Packaging : `cargo-dist`, Homebrew, AUR, winget
 
@@ -608,6 +624,7 @@ src/
 ├── checker.rs        # Vérification sémantique multi-portées
 ├── value.rs          # Valeurs runtime (Int, Real, Str, Bool, Array)
 └── interpreter.rs    # Évaluation (pile d'appels, environnement)
+└── diagnostics.rs    # Ariadne erreur format
 ```
 
 ### Ajouter un test
