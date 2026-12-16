@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod builtins;
+pub mod cli;
 pub mod repl;
 pub mod checker;
 pub mod diagnostics;

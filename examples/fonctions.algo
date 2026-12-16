@@ -1,9 +1,4 @@
 Fonctions et Procédures
-Fonction Carre(x : Entier) : Entier
-Début
-    Retourner x * x
-Fin
-
 Fonction Factorielle(n : Entier) : Entier
 Début
     Si n <= 1 Alors
